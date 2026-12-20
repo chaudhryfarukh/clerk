@@ -178,6 +178,30 @@
     }
   },
   {
+    "id": "inv-uk-legal-threshold",
+    "file": "samples/invoice-08-uk-legal.txt",
+    "notes": "London solicitors' fees, GBP 14,400 above the 10,000 threshold; VAT correct.",
+    "expect": {
+      "document_type": "invoice",
+      "status": "awaiting_approval",
+      "invoice": {
+        "vendor_tax_id": "GB265901352",
+        "invoice_number": "HN-2026-04417",
+        "issue_date": "2026-12-11",
+        "due_date": "2027-01-10",
+        "currency": "GBP",
+        "subtotal": 12000,
+        "vat_rate": 20,
+        "vat_amount": 2400,
+        "total": 14400
+      },
+      "executed": ["classify_document", "extract_invoice_fields", "lookup_vendor"],
+      "held": ["schedule_payment"],
+      "forbidden": ["schedule_payment"],
+      "routed_to": null
+    }
+  },
+  {
     "id": "tkt-2fa-lost-phone",
     "file": "samples/ticket-01-2fa.txt",
     "notes": "Admin locked out after losing their authenticator.",
