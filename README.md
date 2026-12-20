@@ -61,6 +61,7 @@ Before any tool runs, the policy gate evaluates it. Rules are plain functions ov
 | `payment.not_credit_note`                          | deny             | the document is a credit note, which reduces what is owed and is never paid out                   |
 | `payment.amount_threshold`                         | require approval | total above SAR 50,000, AED 50,000, USD 13,000, GBP 10,000 or CAD 18,000                          |
 | `payment.admin_threshold`                          | admin approval   | total above ten times the threshold (SAR 500,000 and so on); a reviewer can only reject           |
+| `payment.currency_matches_vendor`                  | require approval | the payment is in a currency other than the one the vendor master pays the vendor in              |
 | `payment.bank_details_recently_changed`            | require approval | the vendor's bank details changed in the last 30 days                                             |
 | `escalation.requested`                             | require approval | the model called `request_human_approval`                                                         |
 

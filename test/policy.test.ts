@@ -162,6 +162,16 @@ describe("payment policy", () => {
     expect(approverFor([at, above])).toBe("admin");
   });
 
+  it("holds a payment in a currency the vendor is not paid in", () => {
+    const usd = invoice({ currency: "USD" });
+    const decision = pay(usd);
+    expect(decision.effect).toBe("require_approval");
+    expect(rules(decision)).toEqual(["payment.currency_matches_vendor"]);
+    expect(decision.hits[0]?.reason).toBe(
+      "vendor V-1001 is paid in SAR, but this payment is in USD; confirm the currency and the account",
+    );
+  });
+
   it("holds payments to vendors whose bank details changed in the last 30 days", () => {
     const creekline = invoice({
       vendorTaxId: "100492673800003",
