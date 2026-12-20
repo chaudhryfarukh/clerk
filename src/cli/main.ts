@@ -8,15 +8,18 @@ import { createClerk, type Clerk } from "../clerk.js";
 import { loadConfig } from "../config.js";
 import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "../errors.js";
 import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
-import type { RunStatus } from "../store/runs.js";
+import type { Run, RunStatus } from "../store/runs.js";
+import { formatBatch, runBatch } from "./batch.js";
 import { formatTrace } from "./trace.js";
 
 const USAGE = `usage: clerk <command> [options]
 
 commands:
   process <file> [--json]                    triage one document
+  batch <file|dir>... [--concurrency <n>]    triage many documents as one batch
   trace <runId> [--json]                     print a run's step-by-step trace
-  runs [--status <status>] [--limit <n>]     list recent runs
+  runs [--status <s>] [--batch <id>] [--limit <n>]
+                                             list recent runs
   approve <runId> [--note <text>]            needs CLERK_REVIEWER_TOKEN
   reject <runId> --reason <text>             needs CLERK_REVIEWER_TOKEN
   retry <runId>                              continue a run that failed part-way
@@ -121,13 +124,34 @@ function isRole(value: string): value is Role {
   return (ROLES as readonly string[]).includes(value);
 }
 
-async function run(
-  clerk: Clerk,
-  [command, arg, extra]: (string | undefined)[],
-  values: Options,
-): Promise<number> {
+async function run(clerk: Clerk, positionals: string[], values: Options): Promise<number> {
+  const [command, arg, extra] = positionals;
   if (!command) throw new UsageError("missing command");
   switch (command) {
+    case "batch": {
+      const paths = positionals.slice(1);
+      if (paths.length === 0) throw new UsageError("batch needs files or directories");
+      const concurrency = Number(values.concurrency ?? clerk.config.maxConcurrentRuns);
+      if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64)
+        throw new UsageError("--concurrency must be an integer from 1 to 64");
+      const progress = (r: Run, done: number, total: number) => {
+        const count = `[${String(done).padStart(String(total).length)}/${String(total)}]`;
+        const type = (r.documentType ?? "-").padEnd(14);
+        console.log([count, r.id, r.status.padEnd(17), type, r.sourceName ?? ""].join("  "));
+      };
+      const result = await runBatch(clerk, paths, {
+        concurrency,
+        requestedBy: process.env.CLERK_REVIEWER_TOKEN ? reviewerFromEnv(clerk) : null,
+        onFinished: values.json ? undefined : progress,
+      });
+      if (values.json) {
+        const { batch, summary, runs } = result;
+        console.log(JSON.stringify({ batch, summary, runs }, null, 2));
+      } else {
+        console.log(`\n${formatBatch(result, concurrency, clerk.model.standInFor ?? null)}`);
+      }
+      return result.summary.statuses.failed > 0 ? 1 : 0;
+    }
     case "process": {
       if (!arg) throw new UsageError("process needs a file path");
       const document = readFileSync(arg, "utf8");
@@ -150,7 +174,8 @@ async function run(
       const limit = Number(values.limit);
       if (!Number.isInteger(limit) || limit < 1)
         throw new UsageError("--limit must be a positive integer");
-      for (const r of clerk.runs.list({ status: values.status as RunStatus | undefined, limit })) {
+      const filter = { status: values.status as RunStatus | undefined, batchId: values.batch };
+      for (const r of clerk.runs.list({ ...filter, limit })) {
         const flags = [
           r.blockedCalls ? `${String(r.blockedCalls)} blocked` : "",
           r.approvedCalls ? `${String(r.approvedCalls)} approved` : "",
@@ -211,6 +236,8 @@ const OPTIONS = {
   note: { type: "string" },
   reason: { type: "string" },
   role: { type: "string" },
+  concurrency: { type: "string" },
+  batch: { type: "string" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
 

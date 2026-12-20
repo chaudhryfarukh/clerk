@@ -208,6 +208,18 @@ const MIGRATIONS: string[] = [
   ALTER TABLE runs ADD COLUMN paused_at TEXT;
   UPDATE runs SET paused_at = updated_at WHERE status = 'awaiting_approval';
   `,
+  `
+  CREATE TABLE batches (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT UNIQUE,
+    documents_sha256 TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    requested_by TEXT REFERENCES reviewers (id),
+    created_at TEXT NOT NULL
+  );
+  ALTER TABLE runs ADD COLUMN batch_id TEXT REFERENCES batches (id);
+  CREATE INDEX runs_batch ON runs (batch_id);
+  `,
 ];
 
 export function openDb(path: string): Db {

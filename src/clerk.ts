@@ -1,11 +1,12 @@
 import { Agent, initialState } from "./agent/loop.js";
 import type { Approval } from "./agent/tools.js";
 import type { Config } from "./config.js";
-import { ConflictError, ForbiddenError, NotFoundError } from "./errors.js";
+import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "./errors.js";
 import { createLogger, type Logger } from "./log.js";
 import { AnthropicModel } from "./model/anthropic.js";
 import type { ModelClient } from "./model/client.js";
 import { ScriptedModel } from "./model/scripted.js";
+import { BatchStore, type Batch } from "./store/batches.js";
 import { BusinessStore, newId } from "./store/business.js";
 import { openDb, type Db } from "./store/db.js";
 import { ReviewerStore, type Reviewer } from "./store/reviewers.js";
@@ -19,6 +20,7 @@ export interface Clerk {
   db: Db;
   business: BusinessStore;
   runs: RunStore;
+  batches: BatchStore;
   reviewers: ReviewerStore;
   model: ModelClient;
   agent: Agent;
@@ -34,6 +36,16 @@ export interface Clerk {
     run: Run;
     created: boolean;
   };
+  /**
+   * Records a run per document under one batch, all or none. With an idempotency key, a
+   * repeat of the same documents returns the existing batch and a different set is a
+   * conflict. Start each run with `agent.run`.
+   */
+  submitBatch(params: {
+    documents: { document: string; sourceName: string | null }[];
+    idempotencyKey: string | null;
+    requestedBy?: Reviewer | null;
+  }): { batch: Batch; runs: Run[]; created: boolean };
   /**
    * Claims a paused run for a reviewer's decision. Throws if it is not awaiting approval,
    * if the reviewer submitted the run and is trying to approve it, or if what it waits
@@ -67,6 +79,7 @@ export function createClerk(
   seedIfEmpty(db, now());
   const business = new BusinessStore(db);
   const runs = new RunStore(db);
+  const batches = new BatchStore(db);
   const reviewers = new ReviewerStore(db);
   const model = overrides.model ?? createModel(config, log);
   const webhooks = config.webhook ? new Webhooks(db, config.webhook, log, now) : null;
@@ -88,10 +101,52 @@ export function createClerk(
     db,
     business,
     runs,
+    batches,
     reviewers,
     model,
     agent,
     webhooks,
+    submitBatch({ documents, idempotencyKey, requestedBy }) {
+      if (documents.length === 0)
+        throw new InvalidInputError("a batch needs at least one document");
+      const digest = sha256(documents.map((d) => sha256(d.document)).join("\n"));
+      return db.transaction(() => {
+        if (idempotencyKey) {
+          const existing = batches.findByIdempotencyKey(idempotencyKey);
+          if (existing) {
+            if (existing.documentsSha256 !== digest) {
+              throw new ConflictError("idempotency key was already used for a different batch");
+            }
+            return { batch: existing, runs: runs.inBatch(existing.id), created: false };
+          }
+        }
+        const batch = batches.create({
+          id: newId("bat"),
+          idempotencyKey,
+          documentsSha256: digest,
+          size: documents.length,
+          requestedBy: requestedBy?.id ?? null,
+        });
+        const created = documents.map(({ document, sourceName }) =>
+          runs.create({
+            id: newId("run"),
+            document,
+            sourceName,
+            idempotencyKey: null,
+            model: model.model,
+            standInFor: model.standInFor ?? null,
+            requestedBy: requestedBy?.id ?? null,
+            batchId: batch.id,
+            state: initialState(document, sourceName, agent.today()),
+          }),
+        );
+        log.info(
+          { batchId: batch.id, runs: created.length, requestedBy: requestedBy?.name },
+          "batch created",
+        );
+        return { batch, runs: created, created: true };
+      })();
+    },
     submit({ document, sourceName, idempotencyKey, requestedBy }) {
       if (idempotencyKey) {
         const existing = runs.findByIdempotencyKey(idempotencyKey);
