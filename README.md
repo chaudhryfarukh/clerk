@@ -76,6 +76,7 @@ npm run clerk -- process samples/invoice-02.txt     # pauses: vendor bank detail
 npm run clerk -- approve <runId> --reviewer maha.alharbi --note "Confirmed by phone"
 npm run clerk -- trace <runId>
 npm run clerk -- runs --status awaiting_approval
+npm run clerk -- retry <runId>                       # continue a run that failed part-way
 
 npm run eval                                         # 14 labelled cases, prints a table
 npm run dev                                          # API and dashboard on http://127.0.0.1:3000
@@ -101,6 +102,7 @@ With `CLERK_PROVIDER=auto` (the default) clerk uses Claude whenever `ANTHROPIC_A
 | `GET /runs/:id`          |                                              | 200 run and steps; 404                                                                       |
 | `POST /runs/:id/approve` | `{"reviewer", "note"?}`                      | 202 resumed; 409 if the run is not awaiting approval                                         |
 | `POST /runs/:id/reject`  | `{"reviewer", "reason"}`                     | 202 resumed; 409 if the run is not awaiting approval                                         |
+| `POST /runs/:id/retry`   |                                              | 202 continued from its checkpoint; 409 unless the run failed with a retryable reason         |
 | `GET /healthz`           |                                              | 200 with model, the model a stand-in imitates, and active run count                          |
 
 ```bash
@@ -182,9 +184,9 @@ Read this for what it is. The scripted model was written alongside these samples
 
 **Money and dates.** Amounts are integers in minor units; VAT is recomputed with `BigInt` and half-up rounding, with a 5-minor-unit tolerance for line-item rounding. Arabic-Indic digits are normalised before parsing. Payment dates skip the vendor country's weekend (Friday and Saturday for Saudi Arabia) and "today" is computed in `CLERK_TIMEZONE` (default `Asia/Riyadh`).
 
-**Redaction has one deliberate gap.** Trace steps, run previews and summaries are redacted on write. The saved conversation of a paused run is not, because the model needs the real document to continue; it is cleared when the run finishes.
+**Redaction has one deliberate gap.** Trace steps, run previews and summaries are redacted on write. The saved conversation of an unfinished run and the results in its execution ledger are not, because the model needs the real document to continue; both are cleared when the run completes or fails for good.
 
-**SQLite, one process.** WAL mode, short transactions, and an atomic `UPDATE ... WHERE status = 'awaiting_approval'` to claim a run, so two reviewers approving at once give one resume and one 409. Runs left `running` by a crash are marked `failed` (`interrupted`) when the server next starts; paused runs survive restarts. On SIGTERM the server stops accepting requests and gives in-flight runs 15 seconds before aborting them.
+**SQLite, one process.** WAL mode, short transactions, and an atomic `UPDATE ... WHERE status = 'awaiting_approval'` to claim a run, so two reviewers approving at once give one resume and one 409. Runs left `running` by a crash are marked `failed` (`interrupted`) when the server next starts, keeping their checkpoint so `clerk retry` or `POST /runs/:id/retry` can continue them; they are not restarted automatically, because whatever stopped the process may stop it again. Paused runs survive restarts. On SIGTERM the server stops accepting requests and gives in-flight runs 15 seconds before aborting them.
 
 **Checkpoints and an execution ledger.** The conversation is saved after every model turn, and every tool call that runs is recorded in `tool_executions` under its run and `tool_use` id, in the same transaction as the tool's own writes. A process that stops between the model's answer and the tool results leaves a checkpoint whose last turn is unanswered; picking the run up again dispatches that turn again, and any call already in the ledger gets its recorded result back (traced as `replayed`) instead of running twice. That is what keeps a resumed run from scheduling a payment a second time. The `UNIQUE (vendor_id, invoice_number)` constraint would also stop the second insert, but the model would then see an error instead of the payment it made.
 

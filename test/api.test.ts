@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildServer, type Server } from "../src/api/server.js";
 import type { Message, ModelClient } from "../src/model/client.js";
+import { ScriptedModel } from "../src/model/scripted.js";
 import type { Run } from "../src/store/runs.js";
 import { sample, testClerk } from "./helpers.js";
 
@@ -210,6 +211,42 @@ describe("approvals", () => {
   });
 });
 
+describe("POST /runs/:id/retry", () => {
+  it("continues a run interrupted by a restart and refuses one that is not retryable", async () => {
+    const scripted = new ScriptedModel("claude-sonnet-5-5");
+    let calls = 0;
+    // The first process stops while waiting for its second model response.
+    const stalling: ModelClient = {
+      model: scripted.model,
+      standInFor: scripted.standInFor,
+      createMessage: (req, signal) =>
+        ++calls === 2 ? new Promise<Message>(() => undefined) : scripted.createMessage(req, signal),
+    };
+    const { app, runner, clerk } = start({ model: stalling });
+    const res = await app.inject({
+      method: "POST",
+      url: "/runs",
+      payload: { text: sample("invoice-01.txt") },
+    });
+    const { run } = res.json<{ run: Run }>();
+    await vi.waitFor(() => {
+      expect(calls).toBe(2);
+    });
+    clerk.runs.failInterrupted();
+
+    const retried = await app.inject({ method: "POST", url: `/runs/${run.id}/retry` });
+    expect(retried.statusCode).toBe(202);
+    expect(retried.json<{ run: Run }>().run.status).toBe("running");
+    await runner.settled(run.id);
+    expect(clerk.runs.mustGet(run.id)).toMatchObject({ status: "completed", retryable: false });
+
+    const again = await app.inject({ method: "POST", url: `/runs/${run.id}/retry` });
+    expect(again.statusCode).toBe(409);
+    const missing = await app.inject({ method: "POST", url: "/runs/run_nope/retry" });
+    expect(missing.statusCode).toBe(404);
+  });
+});
+
 describe("auth, static files and shutdown", () => {
   it("requires the bearer token on writes when one is configured", async () => {
     const { app, runner } = start({ env: { CLERK_API_TOKEN: "s3cret-token-for-tests" } });
@@ -267,6 +304,7 @@ describe("auth, static files and shutdown", () => {
     expect(clerk.runs.mustGet(run.id)).toMatchObject({
       status: "failed",
       failureReason: "interrupted",
+      retryable: true,
     });
   });
 });

@@ -195,3 +195,60 @@ describe("tool_use ids", () => {
     expect(failed.failureDetail).toMatch(/tool_use id dup was already used for lookup_vendor/);
   });
 });
+
+describe("retrying failed runs", () => {
+  it("continues an interrupted run from its checkpoint", async () => {
+    const { client, dead } = dyingAfter(new ScriptedModel("claude-sonnet-5-5"), 3);
+    const clerk = testClerk({ model: client });
+    const { run } = clerk.submit({
+      document: sample("invoice-01.txt"),
+      sourceName: null,
+      idempotencyKey: null,
+    });
+    void clerk.agent.run(run.id);
+    await dead;
+
+    // What `clerk serve` does on start-up with runs a previous process left behind.
+    expect(clerk.runs.failInterrupted()).toBe(1);
+    expect(clerk.runs.mustGet(run.id)).toMatchObject({
+      status: "failed",
+      failureReason: "interrupted",
+      retryable: true,
+    });
+
+    clerk.claimRetry(run.id);
+    const finished = await restartedAgent(clerk, new ScriptedModel("claude-sonnet-5-5")).run(
+      run.id,
+    );
+    expect(finished).toMatchObject({ status: "completed", failureReason: null, retryable: false });
+    expect(finished.modelCalls).toBe(5);
+    expect(clerk.business.findPayment("V-1001", "AMS-2026-0587")).toBeDefined();
+  });
+
+  it("refuses runs that finished or failed for good", async () => {
+    const clerk = testClerk({ env: { CLERK_MAX_STEPS: "1" } });
+    const submit = (name: string) =>
+      clerk.submit({ document: sample(name), sourceName: null, idempotencyKey: null }).run;
+
+    const budget = await clerk.agent.run(submit("invoice-01.txt").id);
+    expect(budget).toMatchObject({ failureReason: "step_budget", retryable: false });
+    expect(() => {
+      clerk.claimRetry(budget.id);
+    }).toThrow(/failed with step_budget, which cannot be retried/);
+
+    const fresh = testClerk();
+    const { run } = fresh.submit({
+      document: sample("other-01-newsletter.txt"),
+      sourceName: null,
+      idempotencyKey: null,
+    });
+    const completed = await fresh.agent.run(run.id);
+    expect(completed.status).toBe("completed");
+    expect(() => {
+      fresh.claimRetry(completed.id);
+    }).toThrow(/is completed; only failed runs can be retried/);
+    expect(() => {
+      clerk.claimRetry("run_nope");
+    }).toThrow(/not found/);
+  });
+});

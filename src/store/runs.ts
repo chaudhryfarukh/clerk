@@ -25,6 +25,8 @@ export interface Run {
   cacheWriteTokens: number;
   costUsd: number;
   activeMs: number;
+  /** Failed, but with a saved conversation that `retry` can continue from. */
+  retryable: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -102,6 +104,7 @@ function toRun(r: Row): Run {
     cacheWriteTokens: r.cache_write_tokens as number,
     costUsd: r.cost_usd as number,
     activeMs: r.active_ms as number,
+    retryable: r.status === "failed" && r.state !== null,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
   };
@@ -335,38 +338,67 @@ export class RunStore {
     return result.changes === 1;
   }
 
+  /**
+   * Ends a run. A retryable failure keeps the checkpoint and the execution ledger so
+   * `claimForRetry` can continue it; any other outcome clears both.
+   */
   finish(
     id: string,
     outcome:
       | { status: "completed"; summary: string }
-      | { status: "failed"; reason: string; detail: string },
+      | { status: "failed"; reason: string; detail: string; retryable?: boolean },
     activeMs: number,
   ): void {
     const summary = outcome.status === "completed" ? redactText(outcome.summary) : null;
     const reason = outcome.status === "failed" ? outcome.reason : null;
     const detail = outcome.status === "failed" ? redactText(outcome.detail) : null;
+    const keep = outcome.status === "failed" && outcome.retryable === true;
     this.db.transaction(() => {
       this.db
         .prepare(
           `UPDATE runs SET status = ?, summary = ?, failure_reason = ?, failure_detail = ?, active_ms = ?,
-             state = NULL, updated_at = ?
+             state = CASE WHEN ? THEN state END, updated_at = ?
            WHERE id = ?`,
         )
-        .run(outcome.status, summary, reason, detail, activeMs, new Date().toISOString(), id);
+        .run(
+          outcome.status,
+          summary,
+          reason,
+          detail,
+          activeMs,
+          keep ? 1 : 0,
+          new Date().toISOString(),
+          id,
+        );
       // Recorded results hold unredacted tool output, like the state; neither outlives the run.
-      this.db.prepare("DELETE FROM tool_executions WHERE run_id = ?").run(id);
+      if (!keep) this.db.prepare("DELETE FROM tool_executions WHERE run_id = ?").run(id);
     })();
   }
 
-  /** Runs left `running` by a previous process cannot be continued safely. */
+  /**
+   * Runs left `running` by a previous process are marked failed rather than restarted
+   * blindly: whatever stopped the process may stop it again. Their checkpoints are kept,
+   * so each can be retried.
+   */
   failInterrupted(): number {
     const result = this.db
       .prepare(
         `UPDATE runs SET status = 'failed', failure_reason = 'interrupted',
-           failure_detail = 'process stopped while the run was in progress', state = NULL, updated_at = ?
+           failure_detail = 'process stopped while the run was in progress', updated_at = ?
          WHERE status = 'running'`,
       )
       .run(new Date().toISOString());
     return result.changes;
+  }
+
+  /** Moves a retryable failed run back to running; `true` for exactly one caller. */
+  claimForRetry(id: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE runs SET status = 'running', failure_reason = NULL, failure_detail = NULL, updated_at = ?
+         WHERE id = ? AND status = 'failed' AND state IS NOT NULL`,
+      )
+      .run(new Date().toISOString(), id);
+    return result.changes === 1;
   }
 }
