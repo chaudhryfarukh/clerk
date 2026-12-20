@@ -1,0 +1,22 @@
+Najd Office Supplies Co.
+King Fahd Road, Al Olaya, Riyadh 12214, Saudi Arabia
+VAT Registration No: 310458712300003
+Tel: +966 11 465 2290 | accounts@najd-office.example
+
+TAX INVOICE
+
+Invoice No: NOS-2026-0587
+Invoice Date: 2026-12-08
+Due Date: 2027-01-07
+
+Bill To: Falak Software, Riyadh
+
+Description                                Qty    Unit Price      Amount
+A4 copy paper, 80gsm (box of 5 reams)       40        45.00     1,800.00
+Ergonomic office chairs                       6       400.00     2,400.00
+
+Subtotal                                                        4,200.00
+VAT 15%                                                           630.00
+Total Due (SAR)                                                 4,830.00
+
+Bank: Al Rajhi Bank, IBAN SA44 2000 0001 2345 6789 1234

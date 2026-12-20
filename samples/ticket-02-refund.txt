@@ -1,0 +1,14 @@
+From: James Whitfield <j.whitfield@example.co.uk>
+To: support@falak.example
+Subject: Refund for annual renewal
+Date: Mon, 14 Dec 2026 16:05:10 +0000
+
+Hello,
+
+Our Pro plan renewed automatically on 2 December for another year (GBP 1,188).
+We have moved our project tracking to another tool and won't be using Falak next
+year. Could we get a refund for the renewal?
+
+Kind regards,
+James Whitfield
+Whitfield & Rowe Architects
