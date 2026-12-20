@@ -94,6 +94,7 @@ export function buildServer(clerk: Clerk) {
   app.get("/healthz", () => ({
     status: "ok",
     model: clerk.model.model,
+    stand_in_for: clerk.model.standInFor ?? null,
     active_runs: runner.active,
   }));
 

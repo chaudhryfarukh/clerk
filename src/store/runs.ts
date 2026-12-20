@@ -12,6 +12,8 @@ export interface Run {
   documentPreview: string;
   idempotencyKey: string | null;
   model: string;
+  /** The Claude model a stand-in imitated; costs are estimated at its prices. */
+  standInFor: string | null;
   documentType: string | null;
   summary: string | null;
   failureReason: string | null;
@@ -75,6 +77,7 @@ function toRun(r: Row): Run {
     documentPreview: r.document_preview as string,
     idempotencyKey: r.idempotency_key as string | null,
     model: r.model as string,
+    standInFor: r.stand_in_for as string | null,
     documentType: r.document_type as string | null,
     summary: r.summary as string | null,
     failureReason: r.failure_reason as string | null,
@@ -130,14 +133,15 @@ export class RunStore {
     sourceName: string | null;
     idempotencyKey: string | null;
     model: string;
+    standInFor: string | null;
     state: unknown;
   }): Run {
     const now = new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO runs (id, status, source_name, document_sha256, document_preview, idempotency_key,
-           model, state, created_at, updated_at)
-         VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)`,
+           model, stand_in_for, state, created_at, updated_at)
+         VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         params.id,
@@ -146,6 +150,7 @@ export class RunStore {
         redactText(params.document.slice(0, PREVIEW_CHARS)),
         params.idempotencyKey,
         params.model,
+        params.standInFor,
         JSON.stringify(params.state),
         now,
         now,
@@ -208,7 +213,7 @@ export class RunStore {
           JSON.stringify(redact(step.input) ?? null),
           JSON.stringify(redact(step.output) ?? null),
           step.policy === undefined ? null : JSON.stringify(redact(step.policy)),
-          Math.round(step.latencyMs),
+          Math.round(step.latencyMs * 100) / 100,
           step.usage?.inputTokens ?? null,
           step.usage?.outputTokens ?? null,
           step.usage?.cacheReadTokens ?? null,

@@ -239,7 +239,12 @@ describe("auth, static files and shutdown", () => {
     expect(page.statusCode).toBe(200);
     expect(page.headers["content-type"]).toMatch(/text\/html/);
     const health = await app.inject({ method: "GET", url: "/healthz" });
-    expect(health.json()).toEqual({ status: "ok", model: "scripted", active_runs: 0 });
+    expect(health.json()).toEqual({
+      status: "ok",
+      model: "scripted",
+      stand_in_for: "claude-sonnet-5-5",
+      active_runs: 0,
+    });
   });
 
   it("aborts runs that outlive the shutdown grace period", async () => {

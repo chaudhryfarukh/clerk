@@ -19,5 +19,10 @@ export interface ModelRequest {
 /** One turn of a Messages-API-shaped model. Implemented by Claude and by the offline script. */
 export interface ModelClient {
   readonly model: string;
+  /**
+   * Set by stand-ins such as the scripted model to the Claude model they imitate. Their
+   * calls are priced at that model's list prices, and their latency measures nothing.
+   */
+  readonly standInFor?: string;
   createMessage(request: ModelRequest, signal: AbortSignal): Promise<Message>;
 }

@@ -14,7 +14,6 @@ const PRICES: Record<string, Price> = {
   "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-  scripted: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 };
 
 export interface Usage {
@@ -26,10 +25,10 @@ export interface Usage {
 }
 
 /**
- * Token usage and estimated cost of one response. Priced by `message.model`, which is
- * the model that actually served the turn when a refusal fallback kicked in.
+ * Token usage and estimated cost of one response. Priced by `message.model` by default,
+ * which is the model that actually served the turn when a refusal fallback kicked in.
  */
-export function usageOf(message: Message): Usage {
+export function usageOf(message: Message, priceAs: string = message.model): Usage {
   const u = message.usage;
   const usage = {
     inputTokens: u.input_tokens,
@@ -37,7 +36,7 @@ export function usageOf(message: Message): Usage {
     cacheReadTokens: u.cache_read_input_tokens ?? 0,
     cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
   };
-  const price = PRICES[message.model];
+  const price = PRICES[priceAs];
   if (!price) return { ...usage, costUsd: null };
   const cost =
     (usage.inputTokens * price.input +

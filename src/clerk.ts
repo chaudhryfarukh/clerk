@@ -30,7 +30,9 @@ export interface Clerk {
 }
 
 export function createModel(config: Config): ModelClient {
-  return config.provider === "anthropic" ? new AnthropicModel(config) : new ScriptedModel();
+  return config.provider === "anthropic"
+    ? new AnthropicModel(config)
+    : new ScriptedModel(config.model);
 }
 
 export function createClerk(
@@ -78,6 +80,7 @@ export function createClerk(
         sourceName,
         idempotencyKey,
         model: model.model,
+        standInFor: model.standInFor ?? null,
         state: initialState(document, sourceName, agent.today()),
       });
       log.info({ runId: run.id, sourceName }, "run created");
