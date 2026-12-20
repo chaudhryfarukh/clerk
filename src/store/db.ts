@@ -187,6 +187,23 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE runs ADD COLUMN requested_by TEXT REFERENCES reviewers (id);
   `,
+  `
+  -- An outbox: events are written in the same transaction as the change they describe
+  -- and delivered afterwards, so a crash cannot lose one or announce one that never happened.
+  CREATE TABLE webhook_deliveries (
+    id TEXT PRIMARY KEY,
+    event TEXT NOT NULL,
+    run_id TEXT REFERENCES runs (id),
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'delivered', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT NOT NULL,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    delivered_at TEXT
+  );
+  CREATE INDEX webhook_deliveries_due ON webhook_deliveries (status, next_attempt_at);
+  `,
 ];
 
 export function openDb(path: string): Db {

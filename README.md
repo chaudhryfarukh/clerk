@@ -25,6 +25,7 @@ flowchart TD
     P -->|"allow"| T["Run tool against SQLite"]
     P -->|"deny"| E["tool_result error, nothing executed"]
     P -->|"require_approval"| H["awaiting_approval, state saved"]
+    H -.->|"outbox"| WH["Webhook, HMAC-signed, retried"]
     H -->|"POST /runs/:id/approve"| R{"Deny rules again"}
     H -->|"POST /runs/:id/reject"| E
     R -->|"still allowed"| T
@@ -123,6 +124,28 @@ curl -s -X POST localhost:3000/runs/<id>/approve -H "authorization: Bearer $CLER
 Runs execute in the background of the API process; poll `GET /runs/:id` or watch the dashboard. Approve and reject always take a reviewer's token (`Authorization: Bearer clerk_...`) and record that reviewer; a name in the body is rejected. If `CLERK_API_TOKEN` is set, `POST /runs` and retries need it or any reviewer's token.
 
 A run submitted with a reviewer's token records that reviewer as its requester (`clerk process` does the same when `CLERK_REVIEWER_TOKEN` is set), and the requester cannot approve it: the API answers 403, admins included. They can still reject it, which is how a submitter withdraws a mistake. Runs that arrive with the service token or no token have no requester.
+
+### Webhooks
+
+With `CLERK_WEBHOOK_URL` and `CLERK_WEBHOOK_SECRET` set, clerk POSTs an event when a run pauses for approval (`run.awaiting_approval`, with the held calls, the rules that held them and whether an admin is needed) and when it is decided (`run.decided`). Events are written to an outbox table in the same transaction as the change they report, then sent by `clerk serve` every few seconds; CLI commands make one attempt before exiting. Failures on 408, 429, 5xx or the network are retried with exponential backoff (30 s doubling to an hour, with jitter, or longer if `Retry-After` asks), up to 8 attempts; any other 4xx is final. Delivery is at least once, so de-duplicate on `id`.
+
+```http
+POST /hooks/clerk
+content-type: application/json
+x-clerk-event: run.awaiting_approval
+x-clerk-delivery: evt_mxw0b7k1c41d0e7a
+x-clerk-signature: t=1797757200,v1=5f2c...e81a
+
+{"id":"evt_mxw0b7k1c41d0e7a","type":"run.awaiting_approval","created_at":"...","data":{...}}
+```
+
+`v1` is the hex HMAC-SHA256 of `<t>.<raw body>` with the shared secret. A receiver checks it like this, and should also refuse a `t` more than a few minutes old:
+
+```js
+const [, t, v1] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers["x-clerk-signature"]) ?? [];
+const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest();
+const valid = v1 && timingSafeEqual(Buffer.from(v1, "hex"), expected);
+```
 
 ## A real trace
 

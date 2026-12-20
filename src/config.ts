@@ -12,6 +12,11 @@ const schema = z.object({
   CLERK_MODEL_MAX_RETRIES: z.coerce.number().int().min(0).default(3),
   CLERK_TIMEZONE: z.string().default("Asia/Riyadh"),
   CLERK_API_TOKEN: z.string().min(16, "CLERK_API_TOKEN must be at least 16 characters").optional(),
+  CLERK_WEBHOOK_URL: z.url({ protocol: /^https?$/ }).optional(),
+  CLERK_WEBHOOK_SECRET: z
+    .string()
+    .min(16, "CLERK_WEBHOOK_SECRET must be at least 16 characters")
+    .optional(),
   HOST: z.string().default("127.0.0.1"),
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -31,6 +36,7 @@ export interface Config {
   maxRetries: number;
   timeZone: string;
   apiToken: string | undefined;
+  webhook: { url: string; secret: string } | null;
   host: string;
   port: number;
   logLevel: Env["LOG_LEVEL"];
@@ -45,6 +51,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`invalid configuration:\n${lines.join("\n")}`);
   }
   const e = result.data;
+  if (e.CLERK_WEBHOOK_URL && !e.CLERK_WEBHOOK_SECRET) {
+    throw new Error(
+      "invalid configuration:\n  CLERK_WEBHOOK_SECRET: required with CLERK_WEBHOOK_URL",
+    );
+  }
   const hasCredentials = Boolean(e.ANTHROPIC_API_KEY ?? e.ANTHROPIC_AUTH_TOKEN);
   return {
     provider:
@@ -61,6 +72,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxRetries: e.CLERK_MODEL_MAX_RETRIES,
     timeZone: e.CLERK_TIMEZONE,
     apiToken: e.CLERK_API_TOKEN,
+    webhook:
+      e.CLERK_WEBHOOK_URL && e.CLERK_WEBHOOK_SECRET
+        ? { url: e.CLERK_WEBHOOK_URL, secret: e.CLERK_WEBHOOK_SECRET }
+        : null,
     host: e.HOST,
     port: e.PORT,
     logLevel: e.LOG_LEVEL,
