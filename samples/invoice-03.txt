@@ -1,0 +1,20 @@
+Maple Ridge Logistics Inc.
+2250 Argentia Road, Mississauga, ON L5N 6A5, Canada
+GST/HST Registration: 784512369 RT0001
+
+INVOICE
+
+Invoice #: MRL-30418
+Invoice date: 2026-11-30
+Terms: Net 45, due 2027-01-14
+
+Ship to: Falak Software, 100 King St W, Toronto, ON
+
+Freight Toronto to Montreal, server racks (2 pallets)       9,600.00
+White-glove installation crew                               3,200.00
+
+Subtotal                 CAD 12,800.00
+HST (ON) 13%             CAD  1,664.00
+Total                    CAD 14,464.00
+
+Remit by EFT: transit 04512, institution 003, account 7744210

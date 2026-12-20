@@ -1,0 +1,14 @@
+From: Omar Al-Mansoori <omar.mansoori@example.ae>
+To: support@falak.example
+Subject: URGENT - API returning 503 for all requests
+Date: Sat, 19 Dec 2026 07:41:03 +0400
+
+Our production integration has been failing since 07:05 Dubai time. Every call to
+the shipments API returns 503 Service Unavailable, so our drivers cannot see their
+routes. Request IDs from the last failures: req_8f2c1a, req_8f2c77.
+
+This is affecting all of our depots. Please escalate immediately.
+
+Omar Al-Mansoori
+Head of Platform, Emirates Freight Hub
++971 50 412 7789

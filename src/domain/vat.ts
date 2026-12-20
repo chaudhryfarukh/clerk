@@ -105,9 +105,7 @@ export function checkVat(input: VatInput): VatCheck {
   const drift = Math.abs(expectedVatMinor - input.vatMinor);
   if (drift > VAT_TOLERANCE_MINOR) {
     issues.push(
-      `${input.vatRate}% of ${formatMoney(input.subtotalMinor, input.currency)} is ` +
-        `${formatMoney(expectedVatMinor, input.currency)}, but the invoice states ` +
-        `${formatMoney(input.vatMinor, input.currency)}`,
+      `${input.vatRate}% of ${formatMoney(input.subtotalMinor, input.currency)} is ${formatMoney(expectedVatMinor, input.currency)}, but the invoice states ${formatMoney(input.vatMinor, input.currency)}`,
     );
   }
 
