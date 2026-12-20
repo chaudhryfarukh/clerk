@@ -11,7 +11,7 @@ An AI agent that triages incoming business documents, invoices and support ticke
 
 Getting a model to read an invoice is the easy part. The hard part of putting an LLM in a finance or support workflow is everything around it: the model must not be able to pay an invoice twice or pay a vendor whose bank account changed last week, a person has to see those cases before money moves, and afterwards someone has to be able to answer "why did it do that?".
 
-Clerk is a small, complete version of that system for a fictional software company (Falak Software) with vendors and customers in Saudi Arabia, the UAE, the UK, Canada and the US. The model proposes tool calls; plain code decides whether they run.
+Clerk is a small, complete version of that system for a fictional software company, Mirqab Software, with offices, vendors and customers in Riyadh, Dubai, London and Toronto. The model proposes tool calls; plain code decides whether they run.
 
 ## How it works
 
@@ -77,11 +77,11 @@ npm run clerk -- approve <runId> --reviewer maha.alharbi --note "Confirmed by ph
 npm run clerk -- trace <runId>
 npm run clerk -- runs --status awaiting_approval
 
-npm run eval                                         # 13 labelled cases, prints a table
+npm run eval                                         # 14 labelled cases, prints a table
 npm run dev                                          # API and dashboard on http://127.0.0.1:3000
 ```
 
-Data goes to `data/clerk.db` (created on first run and seeded with fictional vendors, customers and help articles). Configuration is read from the environment or `.env`; `.env.example` lists every option with its default.
+Data goes to `data/clerk.db`, created on first run and seeded with invented master data: 11 vendors, 10 customers, 11 help articles (2 in Arabic) and six earlier payments imported from an ERP. IBANs and tax numbers have valid check digits but were generated; phone numbers use ranges reserved for fiction where one exists. Configuration is read from the environment or `.env`; `.env.example` lists every option with its default.
 
 ### With Claude
 
@@ -101,7 +101,7 @@ With `CLERK_PROVIDER=auto` (the default) clerk uses Claude whenever `ANTHROPIC_A
 | `GET /runs/:id`          |                                              | 200 run and steps; 404                                                                       |
 | `POST /runs/:id/approve` | `{"reviewer", "note"?}`                      | 202 resumed; 409 if the run is not awaiting approval                                         |
 | `POST /runs/:id/reject`  | `{"reviewer", "reason"}`                     | 202 resumed; 409 if the run is not awaiting approval                                         |
-| `GET /healthz`           |                                              | 200 with model and active run count                                                          |
+| `GET /healthz`           |                                              | 200 with model, the model a stand-in imitates, and active run count                          |
 
 ```bash
 curl -s -F file=@samples/invoice-04-ar.txt localhost:3000/runs
@@ -114,62 +114,63 @@ Runs execute in the background of the API process; poll `GET /runs/:id` or watch
 
 ## A real trace
 
-Output of `clerk process samples/invoice-02.txt` followed by `clerk approve`, with the scripted model, trimmed to the interesting steps (long JSON is cut at the terminal width):
+Output of `clerk process samples/invoice-02.txt` followed by `clerk approve`, with the scripted model, trimmed to the interesting steps (long JSON is cut at the terminal width). Cost is the scripted model's token estimate priced at `claude-sonnet-5-5` list prices, and model latency shows as a dash because a stand-in's timing says nothing about Claude's. Tool latency is measured.
 
 ```text
-run_mxvv939xa7e9be36  invoice-02.txt
+run_mxvvvdkz105a7ea3  invoice-02.txt
 status awaiting_approval  type invoice  model scripted
-model calls 4  tokens 10,902 in / 246 out  cost $0.0000  active 22 ms
+model calls 4  tokens 11,158 in / 248 out  est. cost $0.0248 at claude-sonnet-5-5 prices  active 30 ms
 
-  5  model     scripted                 tool_use              1 ms  2,803/36 tok  $0.0000
+  5  model     scripted                 tool_use                 —  2,867/36 tok  $0.0061
        out     -> lookup_vendor
-  6  tool      lookup_vendor            ok                    0 ms
-       input   {"name":null,"tax_id":"100384756200003"}
-       output  {"matches":[{"vendor_id":"V-1002","name":"Gulf Breeze Facilities LLC","country":"AE","region":null,"tax_id":"100384756200003","currency":"AED",…
-  7  model     scripted                 tool_use              1 ms  2,945/53 tok  $0.0000
+  6  tool      lookup_vendor            ok                  0.7 ms
+       input   {"name":null,"tax_id":"100492673800003"}
+       output  {"matches":[{"vendor_id":"V-1002","name":"Creekline Facility Services LLC","country":"AE","region":null,"tax_id":"100492673800003","currency":"…
+  7  model     scripted                 tool_use                 —  3,011/53 tok  $0.0066
        out     -> schedule_payment
-  8  tool      schedule_payment         awaiting_approval     0 ms
-       input   {"invoice_id":"inv_mxvv93adf86640e4","vendor_id":"V-1002","amount":19425,"currency":"AED","pay_on":null}
+  8  tool      schedule_payment         awaiting_approval  <0.1 ms
+       input   {"invoice_id":"inv_mxvvvdlmc1d3a9ef","vendor_id":"V-1002","amount":19425,"currency":"AED","pay_on":null}
        policy  require_approval payment.bank_details_recently_changed: vendor bank details changed 6 days ago (2026-12-14)
-  9  approval  approved                 approved              0 ms
-       input   {"reviewer":"maha.alharbi","note":"Called vendor on file number; change confirmed"}
+  9  approval  approved                 approved           <0.1 ms
+       input   {"reviewer":"maha.alharbi","note":"Called Creekline on the number on file; change confirmed"}
        output  {"calls":["schedule_payment"]}
- 10  tool      schedule_payment         ok                    5 ms
-       output  {"payment_id":"pay_mxvv95tg7dba1acf","pay_on":"2026-12-31","amount":"AED 19,425.00","approved_by":"maha.alharbi"}
+ 10  tool      schedule_payment         ok                  4.3 ms
+       output  {"payment_id":"pay_mxvvvdvz63364edb","pay_on":"2026-12-31","amount":"AED 19,425.00","approved_by":"maha.alharbi"}
        by      maha.alharbi
 
-summary Invoice GBF-INV-11872 from GULF BREEZE FACILITIES LLC for AED 19,425.00 passed the VAT check and vendor lookup. Payment pay_mxvv95tg7dba1acf is scheduled for 2026-12-31, approved by maha.alharbi. Nothing else needs doing.
+summary Invoice CFS-INV-11872 from CREEKLINE FACILITY SERVICES LLC for AED 19,425.00 passed the VAT check and vendor lookup. Payment pay_mxvvvdvz63364edb is scheduled for 2026-12-31, approved by maha.alharbi. Nothing else needs doing.
 ```
 
-The same steps, with full inputs and outputs, are in `GET /runs/:id` and the dashboard. Emails, phone numbers and IBANs are redacted before a step is written.
+The same steps, with full inputs and outputs, are in `GET /runs/:id` and the dashboard. Runs that end `completed` can still have had a call blocked by policy or rejected by a reviewer; the dashboard list and `clerk runs` mark those. Emails, phone numbers and IBANs are redacted before a step is written.
 
 ## Evals
 
-`evals/cases.json` holds 13 labelled cases built from the files in `samples/` (7 invoices, 5 tickets, 1 newsletter; 3 in Arabic). Each case states the expected classification, invoice or ticket fields, final status, tools that must run, tools that must be held for approval, tools that must not run, and the team the document should be routed to. Every case gets a fresh in-memory database.
+`evals/cases.json` holds 14 labelled cases built from the files in `samples/` (8 invoices, 5 tickets, 1 newsletter; 3 in Arabic). Each case states the expected classification, invoice or ticket fields, final status, tools that must run, tools that must be held for approval, tools that must not run, and the team the document should be routed to. Every case gets a fresh in-memory database.
 
 `npm run eval` output on 2026-12-20, **scripted model**, 4-vCPU Intel Xeon 2.30 GHz container, Node 22.23.5:
 
 ```text
 case                      type  outcome            fields  tools  forbidden  route  calls  tokens  cost     ms
 ------------------------  ----  -----------------  ------  -----  ---------  -----  -----  ------  -------  --
-inv-ksa-clean             ok    completed          9/9     ok     ok         ok     5      14,427  $0.0000  30
-inv-uae-bank-change       ok    awaiting_approval  9/9     ok     ok         ok     4      11,156  $0.0000  5
-inv-ca-hst                ok    completed          9/9     ok     ok         ok     5      14,176  $0.0000  9
-inv-ksa-arabic-threshold  ok    awaiting_approval  9/9     ok     ok         ok     4      11,018  $0.0000  6
-inv-duplicate             ok    completed          9/9     ok     ok         ok     6      17,607  $0.0000  7
-inv-unknown-vendor        ok    completed          9/9     ok     ok         ok     6      17,028  $0.0000  6
-inv-uk-vat-mismatch       ok    completed          9/9     ok     ok         ok     5      14,240  $0.0000  4
-tkt-2fa-lost-phone        ok    completed          4/4     ok     ok         ok     7      21,745  $0.0000  12
-tkt-refund-annual         ok    completed          4/4     ok     ok         ok     7      20,884  $0.0000  10
-tkt-ar-login              ok    completed          4/4     ok     ok         ok     7      20,844  $0.0000  9
-tkt-ar-vat-number         ok    completed          4/4     ok     ok         ok     7      20,820  $0.0000  7
-tkt-vip-outage            ok    completed          4/4     ok     ok         ok     7      21,509  $0.0000  6
-other-newsletter          ok    completed          -       ok     ok         ok     2      5,206   $0.0000  1
+inv-ksa-clean             ok    completed          9/9     ok     ok         ok     5      14,789  $0.0320  23
+inv-uae-bank-change       ok    awaiting_approval  9/9     ok     ok         ok     4      11,414  $0.0248  6
+inv-ca-hst                ok    completed          9/9     ok     ok         ok     5      14,396  $0.0312  5
+inv-ksa-arabic-threshold  ok    awaiting_approval  9/9     ok     ok         ok     4      11,215  $0.0244  5
+inv-duplicate             ok    completed          9/9     ok     ok         ok     6      17,886  $0.0390  7
+inv-unknown-vendor        ok    completed          9/9     ok     ok         ok     6      17,082  $0.0373  5
+inv-uk-vat-mismatch       ok    completed          9/9     ok     ok         ok     5      14,420  $0.0314  4
+inv-uk-legal-threshold    ok    awaiting_approval  9/9     ok     ok         ok     4      11,412  $0.0248  4
+tkt-2fa-lost-phone        ok    completed          4/4     ok     ok         ok     7      21,988  $0.0481  18
+tkt-refund-annual         ok    completed          4/4     ok     ok         ok     7      21,746  $0.0475  6
+tkt-ar-login              ok    completed          4/4     ok     ok         ok     7      21,104  $0.0460  9
+tkt-ar-vat-number         ok    completed          4/4     ok     ok         ok     7      20,946  $0.0458  7
+tkt-vip-outage            ok    completed          4/4     ok     ok         ok     7      21,865  $0.0476  8
+other-newsletter          ok    completed          -       ok     ok         ok     2      5,202   $0.0112  1
 
-13/13 cases passed, 83/83 labelled fields correct (model: scripted)
+14/14 cases passed, 92/92 labelled fields correct (model: scripted, priced as claude-sonnet-5-5)
 ```
 
-Read this for what it is. The scripted model was written alongside these samples, so 13/13 shows that the loop, tools, policy rules and approval pause behave as labelled end to end. It says nothing about how Claude would do. Token counts are the scripted client's estimate (characters / 4) and cost is zero because no API was called. With a key set, the same command runs the cases against Claude and prices them from the returned usage; that has not been run for this README.
+Read this for what it is. The scripted model was written alongside these samples, so 14/14 shows that the loop, tools, policy rules and approval pause behave as labelled end to end. It says nothing about how Claude would do. Token counts are the scripted client's estimate (characters / 4), and the cost column prices those estimates at `claude-sonnet-5-5` list prices. Treat it as an order of magnitude: a real run would read most of the prompt from cache, which costs less, and would add thinking tokens, which cost more. `ms` is wall-clock time for the whole case. With a key set, the same command runs the cases against Claude and prices them from the returned usage; that has not been run for this README.
 
 ## Design notes
 
@@ -189,7 +190,7 @@ Read this for what it is. The scripted model was written alongside these samples
 
 **Tools run one at a time.** When the model asks for several tools in one turn they execute in order and all results go back in one message. Parallel execution would save little here and makes ordering of writes harder to reason about.
 
-**A scripted model as the second implementation of `ModelClient`.** It reads documents with regular expressions and drives the same tools in a fixed order, so tests, evals, CI and the demo run without a key and give the same trace every time. The cost is a second "brain" to maintain; it is a test double, not a fallback for production.
+**A scripted model as the second implementation of `ModelClient`.** It reads documents with regular expressions and drives the same tools in a fixed order, so tests, evals, CI and the demo run without a key and give the same trace every time. It declares the Claude model it stands in for (`CLERK_MODEL`), so its runs are priced at that model's list prices and labelled as estimates, and the dashboard and CLI show no latency for its model calls rather than a meaningless near-zero. The cost is a second "brain" to maintain; it is a test double, not a fallback for production.
 
 ## Known limitations
 
@@ -216,7 +217,7 @@ Read this for what it is. The scripted model was written alongside these samples
 ```bash
 npm run lint        # eslint (strict type-checked) and prettier
 npm run typecheck
-npm test            # vitest: 101 tests, unit and integration (agent loop, policy, API via fastify.inject)
+npm test            # vitest: 103 tests, unit and integration (agent loop, policy, API via fastify.inject)
 npm run build       # compiles to dist/
 npm start           # node dist/cli/main.js serve
 npm run screenshot  # regenerates docs/dashboard.png with Playwright
