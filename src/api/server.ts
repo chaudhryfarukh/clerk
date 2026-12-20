@@ -5,7 +5,8 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Clerk } from "../clerk.js";
-import { ConflictError, NotFoundError } from "../errors.js";
+import { ConflictError, InvalidInputError, NotFoundError } from "../errors.js";
+import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
 import { Runner } from "./runner.js";
 
 const MAX_DOCUMENT_BYTES = 256 * 1024;
@@ -19,13 +20,16 @@ const ListRunsQuery = z.object({
   status: z.enum(["running", "awaiting_approval", "completed", "failed"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
-const ApproveBody = z.strictObject({
-  reviewer: z.string().trim().min(1).max(100),
-  note: z.string().trim().max(2000).optional(),
-});
+const ApproveBody = z
+  .strictObject({ note: z.string().trim().max(2000).optional() })
+  .optional()
+  .transform((body) => body ?? {});
 const RejectBody = z.strictObject({
-  reviewer: z.string().trim().min(1).max(100),
   reason: z.string().trim().min(1).max(2000),
+});
+const CreateReviewerBody = z.strictObject({
+  name: z.string().trim().min(1).max(64),
+  role: z.enum(ROLES).default("reviewer"),
 });
 const IdempotencyKey = z.string().min(1).max(200);
 
@@ -52,6 +56,10 @@ function decodeText(buffer: Buffer): string {
   }
 }
 
+function bearer(request: FastifyRequest): string | undefined {
+  return /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
+}
+
 export type Server = ReturnType<typeof buildServer>;
 
 export function buildServer(clerk: Clerk) {
@@ -62,21 +70,39 @@ export function buildServer(clerk: Clerk) {
   void app.register(fastifyMultipart, { limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1 } });
   void app.register(fastifyStatic, { root: PUBLIC_DIR });
 
-  // Writes move money and send replies, so they need the token when one is configured.
-  // Reads only expose redacted traces; see the README for why that is still a limitation.
+  const isServiceToken = (given: string | undefined) => {
+    if (!token || given === undefined) return false;
+    const a = Buffer.from(given);
+    const b = Buffer.from(token);
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+
+  // Submitting and retrying runs takes the service token (CLERK_API_TOKEN) or any
+  // reviewer's token when a service token is configured. Reads only expose redacted
+  // traces; see the README for why that is still a limitation.
   const requireToken = (
     request: FastifyRequest,
     _reply: FastifyReply,
     done: (err?: Error) => void,
   ) => {
-    if (!token) {
-      done();
-      return;
-    }
-    const given = Buffer.from(request.headers.authorization?.replace(/^Bearer /, "") ?? "");
-    const expected = Buffer.from(token);
-    const valid = given.length === expected.length && timingSafeEqual(given, expected);
+    const given = bearer(request);
+    const valid =
+      !token ||
+      isServiceToken(given) ||
+      (given !== undefined && clerk.reviewers.authenticate(given));
     done(valid ? undefined : new HttpError(401, "missing or invalid bearer token"));
+  };
+
+  // Decisions always need a person: the service token is not enough, and there is no
+  // open mode, because the reviewer's identity is what the approval records.
+  const reviewerOf = (request: FastifyRequest, role?: Role): Reviewer => {
+    const given = bearer(request);
+    const reviewer = given === undefined ? undefined : clerk.reviewers.authenticate(given);
+    if (!reviewer) throw new HttpError(401, "a reviewer token is required");
+    if (role === "admin" && reviewer.role !== "admin") {
+      throw new HttpError(403, "only admins can do this");
+    }
+    return reviewer;
   };
 
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply: FastifyReply) => {
@@ -84,6 +110,9 @@ export function buildServer(clerk: Clerk) {
       return reply.status(error.statusCode).send({ error: error.message });
     if (error instanceof NotFoundError) return reply.status(404).send({ error: error.message });
     if (error instanceof ConflictError) return reply.status(409).send({ error: error.message });
+    if (error instanceof InvalidInputError) {
+      return reply.status(400).send({ error: error.message });
+    }
     if (error.statusCode && error.statusCode < 500) {
       return reply.status(error.statusCode).send({ error: error.message });
     }
@@ -137,35 +166,53 @@ export function buildServer(clerk: Clerk) {
     return { run, steps: clerk.runs.steps(run.id) };
   });
 
-  app.post<{ Params: { id: string } }>(
-    "/runs/:id/approve",
-    { preHandler: requireToken },
-    async (request, reply) => {
-      const body = parse(ApproveBody, request.body);
-      clerk.claim(request.params.id);
-      runner.resume(request.params.id, {
-        approved: true,
-        reviewer: body.reviewer,
-        note: body.note ?? null,
-      });
-      return reply.status(202).send({ run: clerk.runs.mustGet(request.params.id) });
-    },
-  );
+  app.post<{ Params: { id: string } }>("/runs/:id/approve", async (request, reply) => {
+    const reviewer = reviewerOf(request);
+    const body = parse(ApproveBody, request.body);
+    clerk.claim(request.params.id);
+    runner.resume(request.params.id, {
+      approved: true,
+      reviewer: reviewer.name,
+      reviewerId: reviewer.id,
+      note: body.note ?? null,
+    });
+    return reply.status(202).send({ run: clerk.runs.mustGet(request.params.id) });
+  });
 
-  app.post<{ Params: { id: string } }>(
-    "/runs/:id/reject",
-    { preHandler: requireToken },
-    async (request, reply) => {
-      const body = parse(RejectBody, request.body);
-      clerk.claim(request.params.id);
-      runner.resume(request.params.id, {
-        approved: false,
-        reviewer: body.reviewer,
-        note: body.reason,
-      });
-      return reply.status(202).send({ run: clerk.runs.mustGet(request.params.id) });
-    },
-  );
+  app.post<{ Params: { id: string } }>("/runs/:id/reject", async (request, reply) => {
+    const reviewer = reviewerOf(request);
+    const body = parse(RejectBody, request.body);
+    clerk.claim(request.params.id);
+    runner.resume(request.params.id, {
+      approved: false,
+      reviewer: reviewer.name,
+      reviewerId: reviewer.id,
+      note: body.reason,
+    });
+    return reply.status(202).send({ run: clerk.runs.mustGet(request.params.id) });
+  });
+
+  app.get("/reviewers/me", (request) => ({ reviewer: reviewerOf(request) }));
+
+  app.get("/reviewers", (request) => {
+    reviewerOf(request, "admin");
+    return { reviewers: clerk.reviewers.list() };
+  });
+
+  app.post("/reviewers", async (request, reply) => {
+    reviewerOf(request, "admin");
+    const body = parse(CreateReviewerBody, request.body);
+    const created = clerk.reviewers.create(body.name, body.role);
+    return reply.status(201).send(created);
+  });
+
+  app.post<{ Params: { name: string } }>("/reviewers/:name/disable", (request) => {
+    const admin = reviewerOf(request, "admin");
+    if (admin.name.toLowerCase() === request.params.name.toLowerCase()) {
+      throw new HttpError(409, "admins cannot disable themselves");
+    }
+    return { reviewer: clerk.reviewers.disable(request.params.name) };
+  });
 
   app.post<{ Params: { id: string } }>(
     "/runs/:id/retry",

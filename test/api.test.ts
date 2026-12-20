@@ -146,32 +146,102 @@ describe("approvals", () => {
     });
     const { run } = res.json<{ run: Run }>();
     await ctx.runner.settled(run.id);
-    return { ...ctx, runId: run.id };
+    const maha = ctx.clerk.reviewers.create("maha.alharbi", "reviewer").token;
+    const omar = ctx.clerk.reviewers.create("omar.khalil", "reviewer").token;
+    return { ...ctx, runId: run.id, maha, omar };
   }
 
-  it("resumes a paused run on approve", async () => {
-    const { app, runner, runId, clerk } = await pausedRun();
+  const as = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it("resumes a paused run on approve and records the authenticated reviewer", async () => {
+    const { app, runner, runId, clerk, maha } = await pausedRun();
     expect(clerk.runs.mustGet(runId).status).toBe("awaiting_approval");
 
     const res = await app.inject({
       method: "POST",
       url: `/runs/${runId}/approve`,
-      payload: { reviewer: "maha.alharbi", note: "verified by phone" },
+      headers: as(maha),
+      payload: { note: "verified by phone" },
     });
     expect(res.statusCode).toBe(202);
     await runner.settled(runId);
     expect(clerk.runs.mustGet(runId).status).toBe("completed");
     expect(clerk.business.findPayment("V-1002", "CFS-INV-11872")?.approvedBy).toBe("maha.alharbi");
+    const approval = clerk.runs.steps(runId).find((s) => s.kind === "approval");
+    expect(approval?.input).toMatchObject({
+      reviewer: "maha.alharbi",
+      reviewer_id: clerk.reviewers.byName("maha.alharbi")?.id,
+    });
+  });
+
+  it("accepts an approval without a body", async () => {
+    const { app, runner, runId, maha } = await pausedRun();
+    const res = await app.inject({
+      method: "POST",
+      url: `/runs/${runId}/approve`,
+      headers: as(maha),
+    });
+    expect(res.statusCode).toBe(202);
+    await runner.settled(runId);
+  });
+
+  it("refuses decisions without a valid reviewer token", async () => {
+    const { app, runId, clerk, maha } = await pausedRun();
+    const anonymous = await app.inject({ method: "POST", url: `/runs/${runId}/approve` });
+    expect(anonymous.statusCode).toBe(401);
+    const claimed = await app.inject({
+      method: "POST",
+      url: `/runs/${runId}/approve`,
+      headers: as("clerk_not-a-real-token"),
+      payload: { note: "trust me" },
+    });
+    expect(claimed.statusCode).toBe(401);
+    // A name in the body is not an identity.
+    const named = await app.inject({
+      method: "POST",
+      url: `/runs/${runId}/approve`,
+      headers: as(maha),
+      payload: { reviewer: "cfo" },
+    });
+    expect(named.statusCode).toBe(400);
+
+    clerk.reviewers.disable("maha.alharbi");
+    const disabled = await app.inject({
+      method: "POST",
+      url: `/runs/${runId}/approve`,
+      headers: as(maha),
+    });
+    expect(disabled.statusCode).toBe(401);
+    expect(clerk.runs.mustGet(runId).status).toBe("awaiting_approval");
+  });
+
+  it("does not accept the service token as a reviewer", async () => {
+    const ctx = start({ env: { CLERK_API_TOKEN: "s3cret-token-for-tests" } });
+    const res = await ctx.app.inject({
+      method: "POST",
+      url: "/runs",
+      headers: as("s3cret-token-for-tests"),
+      payload: { text: sample("invoice-02.txt") },
+    });
+    const { run } = res.json<{ run: Run }>();
+    await ctx.runner.settled(run.id);
+    const decision = await ctx.app.inject({
+      method: "POST",
+      url: `/runs/${run.id}/approve`,
+      headers: as("s3cret-token-for-tests"),
+    });
+    expect(decision.statusCode).toBe(401);
   });
 
   it("lets exactly one of two concurrent decisions through", async () => {
-    const { app, runner, runId, clerk } = await pausedRun();
+    const { app, runner, runId, clerk, maha, omar } = await pausedRun();
     const [a, b] = await Promise.all([
-      app.inject({ method: "POST", url: `/runs/${runId}/approve`, payload: { reviewer: "a" } }),
+      app.inject({ method: "POST", url: `/runs/${runId}/approve`, headers: as(maha) }),
       app.inject({
         method: "POST",
         url: `/runs/${runId}/reject`,
-        payload: { reviewer: "b", reason: "no" },
+        headers: as(omar),
+        payload: { reason: "no" },
       }),
     ]);
     expect([a.statusCode, b.statusCode].sort()).toEqual([202, 409]);
@@ -180,24 +250,26 @@ describe("approvals", () => {
   });
 
   it("validates decisions and refuses runs that are not waiting", async () => {
-    const { app, runner, runId } = await pausedRun();
+    const { app, runner, runId, maha, omar } = await pausedRun();
     const noReason = await app.inject({
       method: "POST",
       url: `/runs/${runId}/reject`,
-      payload: { reviewer: "b" },
+      headers: as(omar),
+      payload: {},
     });
     expect(noReason.statusCode).toBe(400);
 
     await app.inject({
       method: "POST",
       url: `/runs/${runId}/reject`,
-      payload: { reviewer: "b", reason: "fraud check" },
+      headers: as(omar),
+      payload: { reason: "fraud check" },
     });
     await runner.settled(runId);
     const late = await app.inject({
       method: "POST",
       url: `/runs/${runId}/approve`,
-      payload: { reviewer: "a" },
+      headers: as(maha),
     });
     expect(late.statusCode).toBe(409);
     expect(late.json<{ error: string }>().error).toMatch(/is completed, not awaiting_approval/);
@@ -205,9 +277,77 @@ describe("approvals", () => {
     const missing = await app.inject({
       method: "POST",
       url: "/runs/run_nope/approve",
-      payload: { reviewer: "a" },
+      headers: as(maha),
     });
     expect(missing.statusCode).toBe(404);
+  });
+});
+
+describe("reviewer management", () => {
+  it("lets admins create, list and disable reviewers, and no one else", async () => {
+    const { app, clerk } = start();
+    const admin = clerk.reviewers.create("omar.khalil", "admin").token;
+    const reviewer = clerk.reviewers.create("maha.alharbi", "reviewer").token;
+    const as = (token: string) => ({ authorization: `Bearer ${token}` });
+
+    const me = await app.inject({ method: "GET", url: "/reviewers/me", headers: as(reviewer) });
+    expect(me.json()).toMatchObject({ reviewer: { name: "maha.alharbi", role: "reviewer" } });
+    expect((await app.inject({ method: "GET", url: "/reviewers/me" })).statusCode).toBe(401);
+
+    const forbidden = await app.inject({
+      method: "POST",
+      url: "/reviewers",
+      headers: as(reviewer),
+      payload: { name: "sneaky" },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/reviewers",
+      headers: as(admin),
+      payload: { name: "layla.haddad" },
+    });
+    expect(created.statusCode).toBe(201);
+    const { token } = created.json<{ token: string }>();
+    expect(clerk.reviewers.authenticate(token)?.name).toBe("layla.haddad");
+
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/reviewers",
+      headers: as(admin),
+      payload: { name: "has spaces" },
+    });
+    expect(invalid.statusCode).toBe(400);
+    const duplicate = await app.inject({
+      method: "POST",
+      url: "/reviewers",
+      headers: as(admin),
+      payload: { name: "Layla.Haddad" },
+    });
+    expect(duplicate.statusCode).toBe(409);
+
+    const list = await app.inject({ method: "GET", url: "/reviewers", headers: as(admin) });
+    expect(list.json<{ reviewers: { name: string }[] }>().reviewers.map((r) => r.name)).toEqual([
+      "layla.haddad",
+      "maha.alharbi",
+      "omar.khalil",
+    ]);
+    expect(list.body).not.toContain("token");
+
+    const disabled = await app.inject({
+      method: "POST",
+      url: "/reviewers/layla.haddad/disable",
+      headers: as(admin),
+    });
+    expect(disabled.statusCode).toBe(200);
+    expect(clerk.reviewers.authenticate(token)).toBeUndefined();
+    const self = await app.inject({
+      method: "POST",
+      url: "/reviewers/omar.khalil/disable",
+      headers: as(admin),
+    });
+    expect(self.statusCode).toBe(409);
   });
 });
 
@@ -249,7 +389,7 @@ describe("POST /runs/:id/retry", () => {
 
 describe("auth, static files and shutdown", () => {
   it("requires the bearer token on writes when one is configured", async () => {
-    const { app, runner } = start({ env: { CLERK_API_TOKEN: "s3cret-token-for-tests" } });
+    const { app, runner, clerk } = start({ env: { CLERK_API_TOKEN: "s3cret-token-for-tests" } });
     const denied = await app.inject({ method: "POST", url: "/runs", payload: { text: "hello" } });
     expect(denied.statusCode).toBe(401);
     const wrong = await app.inject({
@@ -267,6 +407,15 @@ describe("auth, static files and shutdown", () => {
     });
     expect(ok.statusCode).toBe(202);
     await runner.settled(ok.json<{ run: Run }>().run.id);
+    const reviewer = clerk.reviewers.create("maha.alharbi", "reviewer").token;
+    const asReviewer = await app.inject({
+      method: "POST",
+      url: "/runs",
+      headers: { authorization: `Bearer ${reviewer}` },
+      payload: { text: sample("other-01-newsletter.txt") },
+    });
+    expect(asReviewer.statusCode).toBe(202);
+    await runner.settled(asReviewer.json<{ run: Run }>().run.id);
     expect((await app.inject({ method: "GET", url: "/runs" })).statusCode).toBe(200);
   });
 

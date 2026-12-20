@@ -131,8 +131,8 @@ function banner(run, steps) {
       { class: "banner", role: "status" },
       h("strong", {}, "Waiting for a human decision"),
       held.map((s) => policyLines(s.policy?.hits ?? [])),
-      h("code", {}, `clerk approve ${run.id} --reviewer <you>`),
-      h("code", {}, `clerk reject ${run.id} --reviewer <you> --reason "..."`),
+      h("code", {}, `clerk approve ${run.id} --note "..."`),
+      h("code", {}, `clerk reject ${run.id} --reason "..."`),
     );
   }
   if (run.status === "failed") {

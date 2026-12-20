@@ -19,7 +19,7 @@ describe("formatTrace", () => {
     expect(out).toContain(
       "policy  require_approval payment.amount_threshold: SAR 78,200.00 is above the SAR 50,000.00 approval threshold",
     );
-    expect(out).toContain(`clerk approve ${run.id} --reviewer <you>`);
+    expect(out).toContain(`clerk approve ${run.id} [--note "..."]`);
     expect(out).toMatch(/est\. cost \$0\.\d{4} at claude-sonnet-5-5 prices/);
     // Scripted model calls show no latency; tool calls show measured time.
     expect(out).toMatch(/ {2}1 {2}model {5}scripted +tool_use +— /);
