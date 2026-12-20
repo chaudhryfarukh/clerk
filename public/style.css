@@ -217,6 +217,86 @@ body {
   display: block;
   margin-top: 6px;
 }
+.banner p {
+  margin: 8px 0 0;
+}
+.top-right {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+}
+.session {
+  font-size: 13px;
+}
+.sign-in {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.sign-in input,
+.decision textarea {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.sign-in input {
+  width: 200px;
+}
+.decision {
+  margin-top: 10px;
+}
+.decision textarea {
+  width: 100%;
+  resize: vertical;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+button {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+button[type="submit"][value="approve"] {
+  background: var(--good);
+  border-color: var(--good);
+  color: #ffffff;
+}
+button.danger {
+  border-color: var(--critical);
+  color: var(--critical);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+button.link {
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--bar);
+}
+.form-error {
+  color: var(--critical);
+  font-size: 12.5px;
+  margin: 6px 0 0;
+}
+.form-error:empty {
+  display: none;
+}
 .timeline {
   list-style: none;
   margin: 0;

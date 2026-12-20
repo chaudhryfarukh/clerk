@@ -4,12 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>clerk - runs</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <header class="top">
       <div class="brand">clerk <span class="muted">agent runs</span></div>
-      <div class="muted" id="model"></div>
+      <div class="top-right">
+        <span class="muted" id="model"></span>
+        <div id="session" class="session"></div>
+      </div>
     </header>
     <main class="layout">
       <section class="runs" aria-label="Runs">
