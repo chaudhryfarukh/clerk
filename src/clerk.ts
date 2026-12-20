@@ -8,6 +8,7 @@ import type { ModelClient } from "./model/client.js";
 import { ScriptedModel } from "./model/scripted.js";
 import { BusinessStore, newId } from "./store/business.js";
 import { openDb, type Db } from "./store/db.js";
+import { ReviewerStore } from "./store/reviewers.js";
 import { RunStore, sha256, type Run } from "./store/runs.js";
 import { seedIfEmpty } from "./store/seed.js";
 
@@ -17,6 +18,7 @@ export interface Clerk {
   db: Db;
   business: BusinessStore;
   runs: RunStore;
+  reviewers: ReviewerStore;
   model: ModelClient;
   agent: Agent;
   /** Records a new run, or returns the existing one for a repeated idempotency key. */
@@ -47,6 +49,7 @@ export function createClerk(
   seedIfEmpty(db, now());
   const business = new BusinessStore(db);
   const runs = new RunStore(db);
+  const reviewers = new ReviewerStore(db);
   const model = overrides.model ?? createModel(config, log);
   const agent = new Agent({
     model,
@@ -64,6 +67,7 @@ export function createClerk(
     db,
     business,
     runs,
+    reviewers,
     model,
     agent,
     submit({ document, sourceName, idempotencyKey }) {
