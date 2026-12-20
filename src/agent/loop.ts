@@ -1,4 +1,5 @@
 import { localDate } from "../domain/calendar.js";
+import { redact, redactText } from "../domain/redact.js";
 import type { Logger } from "../log.js";
 import {
   ModelUnavailableError,
@@ -13,6 +14,7 @@ import {
 import { totalTokens, usageOf } from "../model/pricing.js";
 import type { BusinessStore } from "../store/business.js";
 import type { Run, RunStore } from "../store/runs.js";
+import type { WebhookEvent } from "../webhooks.js";
 import { approverFor, evaluate, type Decision } from "./policy.js";
 import { firstMessage, SYSTEM_PROMPT } from "./prompt.js";
 import {
@@ -39,6 +41,8 @@ export interface AgentDeps {
   timeZone: string;
   log: Logger;
   now?: () => Date;
+  /** Called inside the transaction that pauses or resumes a run, so it can enqueue a webhook. */
+  notify?: (event: WebhookEvent) => void;
 }
 
 interface WaitingCall {
@@ -142,18 +146,31 @@ export class Agent {
       const pending = state.pending;
       if (!pending) throw new Error(`run ${runId} has no pending tool calls`);
 
-      this.deps.runs.appendStep(runId, {
-        kind: "approval",
-        name: approval.approved ? "approved" : "rejected",
-        status: approval.approved ? "approved" : "rejected",
-        input: {
-          reviewer: approval.reviewer,
-          reviewer_id: approval.reviewerId ?? null,
-          note: approval.note,
-        },
-        output: { calls: pending.waiting.map((c) => c.name) },
-        latencyMs: 0,
-        startedAt: this.now(),
+      const calls = pending.waiting.map((c) => c.name);
+      this.deps.business.transaction(() => {
+        this.deps.runs.appendStep(runId, {
+          kind: "approval",
+          name: approval.approved ? "approved" : "rejected",
+          status: approval.approved ? "approved" : "rejected",
+          input: {
+            reviewer: approval.reviewer,
+            reviewer_id: approval.reviewerId ?? null,
+            note: approval.note,
+          },
+          output: { calls },
+          latencyMs: 0,
+          startedAt: this.now(),
+        });
+        this.deps.notify?.({
+          type: "run.decided",
+          data: {
+            run_id: runId,
+            decision: approval.approved ? "approved" : "rejected",
+            reviewer: approval.reviewer,
+            note: approval.note === null ? null : redactText(approval.note),
+            calls,
+          },
+        });
       });
 
       for (const call of pending.waiting) {
@@ -225,7 +242,10 @@ export class Agent {
         }
         if (turn.waiting.length > 0) {
           state.pending = turn;
-          runs.pause(runId, state, activeMs());
+          this.deps.business.transaction(() => {
+            runs.pause(runId, state, activeMs());
+            this.deps.notify?.(this.awaitingEvent(runId, turn.waiting));
+          });
           log.info({ runId, tools: turn.waiting.map((w) => w.name) }, "run awaiting approval");
           return runs.mustGet(runId);
         }
@@ -310,6 +330,25 @@ export class Agent {
           return fail("unexpected_stop", String(message.stop_reason));
       }
     }
+  }
+
+  private awaitingEvent(runId: string, waiting: WaitingCall[]): WebhookEvent {
+    const run = this.deps.runs.mustGet(runId);
+    return {
+      type: "run.awaiting_approval",
+      data: {
+        run_id: runId,
+        source_name: run.sourceName,
+        document_type: run.documentType,
+        requester: run.requester?.name ?? null,
+        approver_role: approverFor(waiting.map((w) => w.decision)),
+        held: waiting.map((w) => ({
+          tool: w.name,
+          input: redact(w.input),
+          rules: w.decision.hits.map((h) => ({ rule: h.rule, reason: h.reason })),
+        })),
+      },
+    };
   }
 
   private context(runId: string, approval: Approval | null): ToolContext {

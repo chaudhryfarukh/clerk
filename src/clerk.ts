@@ -11,6 +11,7 @@ import { openDb, type Db } from "./store/db.js";
 import { ReviewerStore, type Reviewer } from "./store/reviewers.js";
 import { RunStore, sha256, type Run } from "./store/runs.js";
 import { seedIfEmpty } from "./store/seed.js";
+import { Webhooks, type WebhookEvent } from "./webhooks.js";
 
 export interface Clerk {
   config: Config;
@@ -21,6 +22,8 @@ export interface Clerk {
   reviewers: ReviewerStore;
   model: ModelClient;
   agent: Agent;
+  /** Null unless CLERK_WEBHOOK_URL is set. */
+  webhooks: Webhooks | null;
   /** Records a new run, or returns the existing one for a repeated idempotency key. */
   submit(params: {
     document: string;
@@ -60,6 +63,7 @@ export function createClerk(
   const runs = new RunStore(db);
   const reviewers = new ReviewerStore(db);
   const model = overrides.model ?? createModel(config, log);
+  const webhooks = config.webhook ? new Webhooks(db, config.webhook, log, now) : null;
   const agent = new Agent({
     model,
     business,
@@ -68,6 +72,7 @@ export function createClerk(
     timeZone: config.timeZone,
     log,
     now,
+    ...(webhooks ? { notify: (event: WebhookEvent) => webhooks.enqueue(event) } : {}),
   });
 
   return {
@@ -79,6 +84,7 @@ export function createClerk(
     reviewers,
     model,
     agent,
+    webhooks,
     submit({ document, sourceName, idempotencyKey, requestedBy }) {
       if (idempotencyKey) {
         const existing = runs.findByIdempotencyKey(idempotencyKey);

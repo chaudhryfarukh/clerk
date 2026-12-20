@@ -47,11 +47,13 @@ async function serve(clerk: Clerk): Promise<void> {
   if (interrupted > 0) clerk.log.warn({ runs: interrupted }, "marked interrupted runs as failed");
   const { app, runner } = buildServer(clerk);
   await app.listen({ host: clerk.config.host, port: clerk.config.port });
+  clerk.webhooks?.start(5_000);
 
   const shutdown = async (signal: string) => {
     clerk.log.info({ signal }, "shutting down");
     await app.close();
     await runner.drain(15_000);
+    await clerk.webhooks?.stop();
     clerk.close();
   };
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -222,6 +224,8 @@ async function main(argv: string[]): Promise<number> {
   try {
     return await run(clerk, positionals, values);
   } finally {
+    // One attempt at whatever this command enqueued; retries are left to `clerk serve`.
+    await clerk.webhooks?.deliverDue();
     clerk.close();
   }
 }
