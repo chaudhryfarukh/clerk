@@ -63,10 +63,10 @@ export function message(
 
 let nextId = 0;
 
-export function toolUse(name: string, input: unknown): ContentBlock {
+export function toolUse(name: string, input: unknown, id?: string): ContentBlock {
   return {
     type: "tool_use",
-    id: `toolu_${String(++nextId)}`,
+    id: id ?? `toolu_${String(++nextId)}`,
     name,
     input,
     caller: { type: "direct" },

@@ -325,6 +325,10 @@ export class Agent {
 
     const recorded = this.deps.runs.recordedExecution(runId, use.id);
     if (recorded) {
+      // Real tool_use ids are unique per response; a clash means the model client is broken.
+      if (recorded.tool !== findTool(use.name)?.name) {
+        throw new Error(`tool_use id ${use.id} was already used for ${recorded.tool}`);
+      }
       trace("replayed", { is_error: recorded.isError });
       return {
         type: "tool_result",
