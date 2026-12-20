@@ -13,7 +13,7 @@ function h(tag, attrs = {}, ...children) {
     if (key === "class") el.className = value;
     else el.setAttribute(key, value);
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     el.append(child instanceof Node ? child : String(child));
   }
@@ -166,13 +166,15 @@ function stepRow(step, maxLatency) {
 
 async function showRun(id) {
   const { run, steps } = await getJson(`/runs/${encodeURIComponent(id)}`);
-  const maxLatency = Math.max(0, ...steps.map((s) => s.latencyMs));
+  // The floor keeps millisecond jitter between fast tool calls from drawing full-width bars.
+  const maxLatency = Math.max(100, ...steps.map((s) => s.latencyMs));
   detail.replaceChildren(
     h("h1", {}, run.sourceName ?? run.id),
     h(
       "div",
       { class: "muted" },
-      `${run.id} · `,
+      h("code", {}, run.id),
+      " · ",
       status(run.status),
       ` · ${run.documentType ?? "unclassified"} · started ${fmt.when(run.createdAt)}`,
     ),
