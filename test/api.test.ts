@@ -562,7 +562,47 @@ describe("auth, static files and shutdown", () => {
       model: "scripted",
       stand_in_for: "claude-sonnet-5-5",
       active_runs: 0,
+      queued_runs: 0,
     });
+  });
+
+  it("queues runs beyond CLERK_MAX_CONCURRENT_RUNS and fails queued ones on shutdown", async () => {
+    let calls = 0;
+    const hanging: ModelClient = {
+      model: "claude-sonnet-5-5",
+      createMessage: (_req, signal) => {
+        calls++;
+        return new Promise<Message>((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(new Error("aborted"));
+          });
+        });
+      },
+    };
+    const { app, runner, clerk } = start({
+      model: hanging,
+      env: { CLERK_MAX_CONCURRENT_RUNS: "1" },
+    });
+    const ids: string[] = [];
+    for (const text of ["first", "second", "third"]) {
+      const res = await app.inject({ method: "POST", url: "/runs", payload: { text } });
+      ids.push(res.json<{ run: Run }>().run.id);
+    }
+    const health = await app.inject({ method: "GET", url: "/healthz" });
+    expect(health.json()).toMatchObject({ active_runs: 1, queued_runs: 2 });
+    expect(calls).toBe(1);
+
+    await runner.drain(20);
+    // Only the first run reached the model; the queued ones stopped before calling it.
+    expect(calls).toBe(1);
+    for (const id of ids) {
+      expect(clerk.runs.mustGet(id)).toMatchObject({
+        status: "failed",
+        failureReason: "interrupted",
+        retryable: true,
+      });
+    }
+    expect(clerk.runs.steps(ids[2] ?? "")).toEqual([]);
   });
 
   it("aborts runs that outlive the shutdown grace period", async () => {
