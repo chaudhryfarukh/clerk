@@ -1,6 +1,6 @@
 {
   "name": "clerk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "An AI agent that triages invoices and support tickets through policy-gated tools, with human approval and full traces.",
   "license": "MIT",
   "private": true,
