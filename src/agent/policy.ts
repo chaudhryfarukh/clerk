@@ -171,6 +171,16 @@ export const RULES: Rule[] = [
         )
       : null;
   }),
+  paymentRule("payment.currency_matches_vendor", (input, { business }) => {
+    const vendor = business.getVendor(input.vendor_id);
+    // A change of currency often comes with a change of account, which is how
+    // payment-redirection fraud usually looks from the payer's side.
+    return vendor && vendor.currency !== input.currency
+      ? hold(
+          `vendor ${vendor.id} is paid in ${vendor.currency}, but this payment is in ${input.currency}; confirm the currency and the account`,
+        )
+      : null;
+  }),
   paymentRule("payment.bank_details_recently_changed", (input, { business, today }) => {
     const changed = business.getVendor(input.vendor_id)?.bankDetailsChangedAt;
     if (!changed) return null;

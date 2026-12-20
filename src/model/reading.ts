@@ -136,7 +136,25 @@ function detectCurrency(text: string): Currency | null {
 
 const PROVINCES = /\b(ON|QC|BC|AB|MB|SK|NS|NB|NL|PE|NT|NU|YT)\b/;
 
-function detectJurisdiction(currency: Currency | null, lines: string[]): string | null {
+// Where a supplier is registered shows in the format of its tax number more reliably
+// than in the currency it bills in: a UK firm can invoice in dollars.
+function jurisdictionOfTaxId(taxId: string | null): string | null {
+  const compact = taxId?.replace(/\s/g, "") ?? "";
+  if (/^GB\d{9}$/i.test(compact)) return "GB";
+  if (/^3\d{13}3$/.test(compact)) return "SA";
+  if (/^100\d{12}$/.test(compact)) return "AE";
+  if (/^\d{9}RT\d{4}$/i.test(compact)) return "CA";
+  return null;
+}
+
+function detectJurisdiction(
+  taxId: string | null,
+  currency: Currency | null,
+  lines: string[],
+): string | null {
+  const fromTaxId = jurisdictionOfTaxId(taxId);
+  if (fromTaxId === "CA") return canadianProvince(lines);
+  if (fromTaxId) return fromTaxId;
   switch (currency) {
     case "SAR":
       return "SA";
@@ -146,16 +164,19 @@ function detectJurisdiction(currency: Currency | null, lines: string[]): string 
       return "GB";
     case "USD":
       return "US";
-    case "CAD": {
-      for (const line of lines) {
-        const m = PROVINCES.exec(line);
-        if (m?.[1]) return `CA-${m[1]}`;
-      }
-      return "CA";
-    }
+    case "CAD":
+      return canadianProvince(lines);
     default:
       return null;
   }
+}
+
+function canadianProvince(lines: string[]): string {
+  for (const line of lines) {
+    const m = PROVINCES.exec(line);
+    if (m?.[1]) return `CA-${m[1]}`;
+  }
+  return "CA";
 }
 
 export function readInvoice(text: string): InvoiceFields {
@@ -175,7 +196,6 @@ export function readInvoice(text: string): InvoiceFields {
     total: null,
     amountPaid: 0,
   };
-  fields.jurisdiction = detectJurisdiction(fields.currency, lines);
   fields.vendorName = lines.find((l) => l.length > 0) ?? null;
 
   for (const line of lines) {
@@ -207,6 +227,7 @@ export function readInvoice(text: string): InvoiceFields {
       if (amount !== null) fields.total = amount;
     }
   }
+  fields.jurisdiction = detectJurisdiction(fields.vendorTaxId, fields.currency, lines);
   return fields;
 }
 
