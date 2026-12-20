@@ -122,8 +122,9 @@ export function formatTrace(
   }
   if (run.status === "awaiting_approval") {
     lines.push(
-      `${paint("yellow", "waiting")} clerk approve ${run.id} --reviewer <you>`,
-      `        clerk reject ${run.id} --reviewer <you> --reason "..."`,
+      `${paint("yellow", "waiting")} clerk approve ${run.id} [--note "..."]`,
+      `        clerk reject ${run.id} --reason "..."`,
+      `        (both read your token from CLERK_REVIEWER_TOKEN)`,
     );
   }
   return lines.join("\n");

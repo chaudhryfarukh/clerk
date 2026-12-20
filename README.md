@@ -73,7 +73,10 @@ npm ci
 
 npm run clerk -- process samples/invoice-01.txt     # clean Saudi invoice, payment scheduled
 npm run clerk -- process samples/invoice-02.txt     # pauses: vendor bank details changed 6 days ago
-npm run clerk -- approve <runId> --reviewer maha.alharbi --note "Confirmed by phone"
+
+# Decisions need a reviewer token; it is printed once, on stdout.
+export CLERK_REVIEWER_TOKEN=$(npm run -s clerk -- reviewers add maha.alharbi)
+npm run clerk -- approve <runId> --note "Confirmed by phone"
 npm run clerk -- trace <runId>
 npm run clerk -- runs --status awaiting_approval
 npm run clerk -- retry <runId>                       # continue a run that failed part-way
@@ -95,24 +98,28 @@ With `CLERK_PROVIDER=auto` (the default) clerk uses Claude whenever `ANTHROPIC_A
 
 ### API
 
-| Method and path          | Body                                         | Responses                                                                                    |
-| ------------------------ | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `POST /runs`             | `{"text", "source_name"?}` or multipart file | 202 new run; 200 same `Idempotency-Key` and document; 409 same key, other document; 413; 415 |
-| `GET /runs`              | `?status=&limit=`                            | 200 list, newest first                                                                       |
-| `GET /runs/:id`          |                                              | 200 run and steps; 404                                                                       |
-| `POST /runs/:id/approve` | `{"reviewer", "note"?}`                      | 202 resumed; 409 if the run is not awaiting approval                                         |
-| `POST /runs/:id/reject`  | `{"reviewer", "reason"}`                     | 202 resumed; 409 if the run is not awaiting approval                                         |
-| `POST /runs/:id/retry`   |                                              | 202 continued from its checkpoint; 409 unless the run failed with a retryable reason         |
-| `GET /healthz`           |                                              | 200 with model, the model a stand-in imitates, and active run count                          |
+| Method and path                 | Body                                         | Responses                                                                                    |
+| ------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `POST /runs`                    | `{"text", "source_name"?}` or multipart file | 202 new run; 200 same `Idempotency-Key` and document; 409 same key, other document; 413; 415 |
+| `GET /runs`                     | `?status=&limit=`                            | 200 list, newest first                                                                       |
+| `GET /runs/:id`                 |                                              | 200 run and steps; 404                                                                       |
+| `POST /runs/:id/approve`        | `{"note"?}`, reviewer token                  | 202 resumed; 401; 409 if the run is not awaiting approval                                    |
+| `POST /runs/:id/reject`         | `{"reason"}`, reviewer token                 | 202 resumed; 401; 409 if the run is not awaiting approval                                    |
+| `POST /runs/:id/retry`          |                                              | 202 continued from its checkpoint; 409 unless the run failed with a retryable reason         |
+| `GET /reviewers/me`             | reviewer token                               | 200 the reviewer the token belongs to; 401                                                   |
+| `GET /reviewers`                | admin token                                  | 200 list (never tokens); 403 for non-admins                                                  |
+| `POST /reviewers`               | `{"name", "role"?}`, admin token             | 201 with the new token, shown once; 409 if the name is taken                                 |
+| `POST /reviewers/:name/disable` | admin token                                  | 200; the reviewer's token stops working at once                                              |
+| `GET /healthz`                  |                                              | 200 with model, the model a stand-in imitates, and active run count                          |
 
 ```bash
 curl -s -F file=@samples/invoice-04-ar.txt localhost:3000/runs
 curl -s 'localhost:3000/runs?status=awaiting_approval'
-curl -s -X POST localhost:3000/runs/<id>/approve \
-  -H 'content-type: application/json' -d '{"reviewer": "maha.alharbi"}'
+curl -s -X POST localhost:3000/runs/<id>/approve -H "authorization: Bearer $CLERK_REVIEWER_TOKEN" \
+  -H 'content-type: application/json' -d '{"note": "Confirmed by phone"}'
 ```
 
-Runs execute in the background of the API process; poll `GET /runs/:id` or watch the dashboard. If `CLERK_API_TOKEN` is set, POST routes require `Authorization: Bearer <token>`.
+Runs execute in the background of the API process; poll `GET /runs/:id` or watch the dashboard. Approve and reject always take a reviewer's token (`Authorization: Bearer clerk_...`) and record that reviewer; a name in the body is rejected. If `CLERK_API_TOKEN` is set, `POST /runs` and retries need it or any reviewer's token.
 
 ## A real trace
 
@@ -192,6 +199,8 @@ Read this for what it is. The scripted model was written alongside these samples
 
 **Retries belong to the SDK; the run decides what to retry later.** The Anthropic SDK already retries 429, 5xx (529 overloaded included) and connection failures with exponential backoff and honours `retry-after`, so clerk does not wrap it in a second loop that would multiply requests during an outage. What still fails after `CLERK_MODEL_MAX_RETRIES` is classified: rate limits, overload, server and connection errors fail the run as `model_unavailable` with its checkpoint kept, ready for `clerk retry` once the API recovers; a 400 or 401 fails it for good. `test/anthropic.test.ts` runs the real client against a local HTTP server to pin that behaviour down.
 
+**Reviewers are accounts, not names.** Each reviewer has a role and a random 256-bit token, stored as a SHA-256 hash and shown once. A fast hash is enough for secrets with that much entropy; a password KDF would only slow every request. Reviewers are disabled rather than deleted so the names on past approvals still resolve. The CLI takes the token from `CLERK_REVIEWER_TOKEN`, not a flag, to keep it out of shell history; since the CLI opens the database directly, its check records who acted rather than guarding anything. The API is the boundary.
+
 **Budgets.** Each run has a step limit, a token limit (input, output and cache tokens) and a wall-clock limit on active time; time spent waiting for a reviewer does not count. Hitting any of them fails the run with a named reason rather than leaving it hanging.
 
 **Tools run one at a time.** When the model asks for several tools in one turn they execute in order and all results go back in one message. Parallel execution would save little here and makes ordering of writes harder to reason about.
@@ -202,7 +211,7 @@ Read this for what it is. The scripted model was written alongside these samples
 
 - Text only. There is no PDF parsing or OCR; `POST /runs` accepts UTF-8 text files up to 256 KiB.
 - Not yet run against Claude. All numbers above come from the scripted model.
-- GET routes and the dashboard are unauthenticated, and the reviewer name is whatever the caller sends. `CLERK_API_TOKEN` protects writes only. Real deployments need proper authentication and reviewer identity.
+- GET routes and the dashboard are unauthenticated; they show redacted traces, but still more than a public page should. Reviewer tokens are bearer tokens with no expiry, and there is no SSO.
 - Single process with SQLite. Fine for a team; not built for several workers or high volume.
 - The business calendar knows weekends but not public holidays.
 - Currencies are limited to SAR, AED, USD, GBP and CAD; VAT handling covers standard and reduced rates, not reverse charge or exempt supplies (a 0% invoice is flagged for review).

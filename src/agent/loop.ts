@@ -140,7 +140,11 @@ export class Agent {
         kind: "approval",
         name: approval.approved ? "approved" : "rejected",
         status: approval.approved ? "approved" : "rejected",
-        input: { reviewer: approval.reviewer, note: approval.note },
+        input: {
+          reviewer: approval.reviewer,
+          reviewer_id: approval.reviewerId ?? null,
+          note: approval.note,
+        },
         output: { calls: pending.waiting.map((c) => c.name) },
         latencyMs: 0,
         startedAt: this.now(),

@@ -33,20 +33,19 @@ const SAMPLES = [
   "samples/invoice-02.txt",
 ];
 
-const DECISIONS: Record<string, { path: "approve" | "reject"; body: Record<string, string> }> = {
+const DECISIONS: Record<
+  string,
+  { path: "approve" | "reject"; reviewer: string; body: Record<string, string> }
+> = {
   "samples/invoice-04-ar.txt": {
     path: "approve",
-    body: {
-      reviewer: "maha.alharbi",
-      note: "Q4 hosting matches the signed MSA; budget line 4120.",
-    },
+    reviewer: "maha.alharbi",
+    body: { note: "Q4 hosting matches the signed MSA; budget line 4120." },
   },
   "samples/invoice-08-uk-legal.txt": {
     path: "reject",
-    body: {
-      reviewer: "omar.khalil",
-      reason: "Engagement letter capped fees at GBP 9,500; asking the firm to reissue.",
-    },
+    reviewer: "omar.khalil",
+    body: { reason: "Engagement letter capped fees at GBP 9,500; asking the firm to reissue." },
   },
 };
 
@@ -59,11 +58,20 @@ const clerk = createClerk(
   }),
 );
 const { app, runner } = buildServer(clerk);
+const tokens = Object.fromEntries(
+  ["maha.alharbi", "omar.khalil"].map((name) => [
+    name,
+    clerk.reviewers.create(name, "reviewer").token,
+  ]),
+);
 
-async function post(url: string, body: unknown): Promise<{ run: { id: string } }> {
+async function post(url: string, body: unknown, token?: string): Promise<{ run: { id: string } }> {
   const res = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`${url}: ${String(res.status)} ${await res.text()}`);
@@ -79,7 +87,11 @@ try {
     await runner.settled(run.id);
     const decision = DECISIONS[file];
     if (decision) {
-      await post(`${base}/runs/${run.id}/${decision.path}`, decision.body);
+      await post(
+        `${base}/runs/${run.id}/${decision.path}`,
+        decision.body,
+        tokens[decision.reviewer],
+      );
       await runner.settled(run.id);
     }
     last = run.id;

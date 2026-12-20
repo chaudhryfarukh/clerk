@@ -6,7 +6,7 @@ import { buildServer } from "../api/server.js";
 import { createClerk, type Clerk } from "../clerk.js";
 import { loadConfig } from "../config.js";
 import { ConflictError, InvalidInputError, NotFoundError } from "../errors.js";
-import { ROLES, type Role } from "../store/reviewers.js";
+import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
 import type { RunStatus } from "../store/runs.js";
 import { formatTrace } from "./trace.js";
 
@@ -16,8 +16,8 @@ commands:
   process <file> [--json]                    triage one document
   trace <runId> [--json]                     print a run's step-by-step trace
   runs [--status <status>] [--limit <n>]     list recent runs
-  approve <runId> --reviewer <name> [--note <text>]
-  reject <runId> --reviewer <name> --reason <text>
+  approve <runId> [--note <text>]            needs CLERK_REVIEWER_TOKEN
+  reject <runId> --reason <text>             needs CLERK_REVIEWER_TOKEN
   retry <runId>                              continue a run that failed part-way
   reviewers list
   reviewers add <name> [--role admin]        prints the new token once
@@ -97,6 +97,18 @@ function reviewers(
   }
 }
 
+// The CLI opens the database directly, so this establishes who is acting rather than
+// guarding anything: whoever can run it can also read the file. The API is the boundary.
+// The token comes from the environment, not a flag, to keep it out of shell history.
+function reviewerFromEnv(clerk: Clerk): Reviewer {
+  const token = process.env.CLERK_REVIEWER_TOKEN;
+  if (!token) throw new InvalidInputError("set CLERK_REVIEWER_TOKEN to your reviewer token");
+  const reviewer = clerk.reviewers.authenticate(token);
+  if (!reviewer)
+    throw new InvalidInputError("CLERK_REVIEWER_TOKEN is not an active reviewer token");
+  return reviewer;
+}
+
 function isRole(value: string): value is Role {
   return (ROLES as readonly string[]).includes(value);
 }
@@ -138,12 +150,13 @@ async function run(
     case "approve":
     case "reject": {
       if (!arg) throw new UsageError(`${command} needs a run id`);
-      if (!values.reviewer) throw new UsageError("--reviewer is required");
       if (command === "reject" && !values.reason) throw new UsageError("--reason is required");
+      const reviewer = reviewerFromEnv(clerk);
       clerk.claim(arg);
       const result = await clerk.agent.resume(arg, {
         approved: command === "approve",
-        reviewer: values.reviewer,
+        reviewer: reviewer.name,
+        reviewerId: reviewer.id,
         note: (command === "approve" ? values.note : values.reason) ?? null,
       });
       printTrace(clerk, result.id, values.json);
@@ -167,7 +180,6 @@ const OPTIONS = {
   json: { type: "boolean", default: false },
   status: { type: "string" },
   limit: { type: "string", default: "20" },
-  reviewer: { type: "string" },
   note: { type: "string" },
   reason: { type: "string" },
   role: { type: "string" },

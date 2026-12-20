@@ -20,7 +20,9 @@ export const TEAMS = [
 
 export interface Approval {
   approved: boolean;
+  /** Name of the authenticated reviewer who decided. */
   reviewer: string;
+  reviewerId?: string | undefined;
   note: string | null;
 }
 
