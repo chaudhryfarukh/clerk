@@ -121,6 +121,8 @@ curl -s -X POST localhost:3000/runs/<id>/approve -H "authorization: Bearer $CLER
 
 Runs execute in the background of the API process; poll `GET /runs/:id` or watch the dashboard. Approve and reject always take a reviewer's token (`Authorization: Bearer clerk_...`) and record that reviewer; a name in the body is rejected. If `CLERK_API_TOKEN` is set, `POST /runs` and retries need it or any reviewer's token.
 
+A run submitted with a reviewer's token records that reviewer as its requester (`clerk process` does the same when `CLERK_REVIEWER_TOKEN` is set), and the requester cannot approve it: the API answers 403, admins included. They can still reject it, which is how a submitter withdraws a mistake. Runs that arrive with the service token or no token have no requester.
+
 ## A real trace
 
 Output of `clerk process samples/invoice-02.txt` followed by `clerk approve`, with the scripted model, trimmed to the interesting steps (long JSON is cut at the terminal width). Cost is the scripted model's token estimate priced at `claude-sonnet-5-5` list prices, and model latency shows as a dash because a stand-in's timing says nothing about Claude's. Tool latency is measured.

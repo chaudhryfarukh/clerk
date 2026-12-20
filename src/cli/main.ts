@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { buildServer } from "../api/server.js";
 import { createClerk, type Clerk } from "../clerk.js";
 import { loadConfig } from "../config.js";
-import { ConflictError, InvalidInputError, NotFoundError } from "../errors.js";
+import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "../errors.js";
 import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
 import type { RunStatus } from "../store/runs.js";
 import { formatTrace } from "./trace.js";
@@ -123,7 +123,13 @@ async function run(
     case "process": {
       if (!arg) throw new UsageError("process needs a file path");
       const document = readFileSync(arg, "utf8");
-      const { run } = clerk.submit({ document, sourceName: basename(arg), idempotencyKey: null });
+      const { run } = clerk.submit({
+        document,
+        sourceName: basename(arg),
+        idempotencyKey: null,
+        // Optional here: a document can come in without a person behind it.
+        requestedBy: process.env.CLERK_REVIEWER_TOKEN ? reviewerFromEnv(clerk) : null,
+      });
       const result = await clerk.agent.run(run.id);
       printTrace(clerk, result.id, values.json);
       return result.status === "failed" ? 1 : 0;
@@ -152,7 +158,7 @@ async function run(
       if (!arg) throw new UsageError(`${command} needs a run id`);
       if (command === "reject" && !values.reason) throw new UsageError("--reason is required");
       const reviewer = reviewerFromEnv(clerk);
-      clerk.claim(arg);
+      clerk.claim(arg, { reviewer, approved: command === "approve" });
       const result = await clerk.agent.resume(arg, {
         approved: command === "approve",
         reviewer: reviewer.name,
@@ -231,7 +237,8 @@ main(process.argv.slice(2)).then(
     } else if (
       err instanceof NotFoundError ||
       err instanceof ConflictError ||
-      err instanceof InvalidInputError
+      err instanceof InvalidInputError ||
+      err instanceof ForbiddenError
     ) {
       console.error(err.message);
       process.exitCode = 1;

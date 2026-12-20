@@ -184,6 +184,9 @@ const MIGRATIONS: string[] = [
     disabled_at TEXT
   );
   `,
+  `
+  ALTER TABLE runs ADD COLUMN requested_by TEXT REFERENCES reviewers (id);
+  `,
 ];
 
 export function openDb(path: string): Db {

@@ -66,7 +66,7 @@ export function formatTrace(
     : `cost ${usd(run.costUsd)}`;
 
   const lines: string[] = [
-    `${paint("bold", run.id)}  ${run.sourceName ?? ""}`,
+    `${paint("bold", run.id)}  ${run.sourceName ?? ""}${run.requester ? `  submitted by ${run.requester.name}` : ""}`,
     `status ${status(run.status).trimEnd()}  type ${run.documentType ?? "-"}  model ${run.model}`,
     paint(
       "dim",

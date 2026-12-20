@@ -218,6 +218,7 @@ async function showRun(id) {
       " · ",
       status(run.status),
       ` · ${run.documentType ?? "unclassified"} · started ${fmt.when(run.createdAt)}`,
+      run.requester ? ` by ${run.requester.name}` : "",
     ),
     tiles(run),
     banner(run, steps),
