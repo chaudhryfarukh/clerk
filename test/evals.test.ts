@@ -7,7 +7,8 @@ import { NOW } from "./helpers.js";
 describe("eval suite", () => {
   it("passes every labelled case with the scripted model", async () => {
     const config = loadConfig({ CLERK_PROVIDER: "scripted" });
-    const results = await runEvals(config, loadCases(), { overrides: { now: () => NOW } });
+    const cases = loadCases();
+    const results = await runEvals(config, cases, { overrides: { now: () => NOW } });
 
     const failures = results
       .filter((r) => !r.passed)
@@ -19,8 +20,10 @@ describe("eval suite", () => {
             .join("; ")}`,
       );
     expect(failures).toEqual([]);
-    expect(results).toHaveLength(13);
-    expect(formatResults(results, "scripted")).toContain("13/13 cases passed");
+    expect(results).toHaveLength(cases.length);
+    expect(formatResults(results, "scripted")).toContain(
+      `${String(cases.length)}/${String(cases.length)} cases passed`,
+    );
   });
 
   it("fails a case whose labels the run does not meet", async () => {
