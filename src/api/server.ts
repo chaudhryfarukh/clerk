@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Clerk } from "../clerk.js";
 import { addDays, startOfDay } from "../domain/calendar.js";
 import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "../errors.js";
+import { toOtlp } from "../otel.js";
 import { summarize } from "../store/batches.js";
 import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
 import { Runner } from "./runner.js";
@@ -242,6 +243,12 @@ export function buildServer(clerk: Clerk) {
     const run = clerk.runs.get(request.params.id);
     if (!run) throw new NotFoundError(`run ${request.params.id} not found`);
     return { run, steps: clerk.runs.steps(run.id) };
+  });
+
+  app.get<{ Params: { id: string } }>("/runs/:id/otel", (request) => {
+    const run = clerk.runs.get(request.params.id);
+    if (!run) throw new NotFoundError(`run ${request.params.id} not found`);
+    return toOtlp(run, clerk.runs.steps(run.id));
   });
 
   app.post<{ Params: { id: string } }>("/runs/:id/approve", async (request, reply) => {

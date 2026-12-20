@@ -109,6 +109,7 @@ With `CLERK_PROVIDER=auto` (the default) clerk uses Claude whenever `ANTHROPIC_A
 | `POST /runs`                    | `{"text", "source_name"?}` or multipart file                   | 202 new run; 200 same `Idempotency-Key` and document; 409 same key, other document; 413; 415 |
 | `GET /runs`                     | `?status=&type=&from=&to=&batch=&limit=`                       | 200 list, newest first; `from` and `to` are days in `CLERK_TIMEZONE`, both included          |
 | `GET /runs/:id`                 |                                                                | 200 run and steps; 404                                                                       |
+| `GET /runs/:id/otel`            |                                                                | 200 the run's trace as OTLP/JSON; 404                                                        |
 | `POST /batches`                 | `{"documents": [{"text", "source_name"?}]}` or multipart files | 202 one run per document, up to 100; 200 same `Idempotency-Key` and documents; 409           |
 | `GET /batches/:id`              |                                                                | 200 batch, summary (counts by status and type, tokens, cost) and runs in submission order    |
 | `POST /runs/:id/approve`        | `{"note"?}`, reviewer token                                    | 202 resumed; 401; 409 if the run is not awaiting approval                                    |
@@ -156,6 +157,12 @@ const [, t, v1] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(req.headers["x-clerk-signat
 const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest();
 const valid = v1 && timingSafeEqual(Buffer.from(v1, "hex"), expected);
 ```
+
+### OpenTelemetry
+
+Every trace is also available as OTLP/JSON, the body an OTLP/HTTP exporter would send, from `GET /runs/:id/otel` or `clerk trace <id> --otel`. With `CLERK_OTLP_ENDPOINT` set (for example `http://localhost:4318/v1/traces` on an OpenTelemetry Collector), clerk POSTs each run's trace there when the run completes or fails; `CLERK_OTLP_HEADERS` adds headers in the `OTEL_EXPORTER_OTLP_HEADERS` format (`x-api-key=...,x-team=ops`). A run that pauses is exported once it is decided and finishes, so the trace includes the approval. An export that fails is logged and dropped; the run is unaffected and the trace stays in SQLite.
+
+A run is one trace: a root `invoke_agent clerk` span and one child per step, `chat <model>` for model calls, `execute_tool <name>` for tool calls and `approval <decision>` for decisions. Attribute names follow the GenAI semantic conventions (`gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.tool.name`, ...) and use `clerk.*` for the rest: policy effect and rules, reviewer, cost, document type. Prompts, tool inputs and outputs are left out because they hold document text. Trace and span ids are derived from the run id, so a run that fails, is retried and then finishes is exported twice under the same trace id, the second time with the extra steps. The scripted model's spans carry `clerk.model.stand_in_for` instead of `gen_ai.provider.name`, so they cannot be mistaken for Anthropic API calls.
 
 ## A real trace
 

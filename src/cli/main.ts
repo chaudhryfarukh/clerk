@@ -10,6 +10,7 @@ import { loadConfig } from "../config.js";
 import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "../errors.js";
 import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
 import type { Run, RunStatus } from "../store/runs.js";
+import { toOtlp } from "../otel.js";
 import { formatBatch, runBatch } from "./batch.js";
 import { formatTrace } from "./trace.js";
 
@@ -18,7 +19,7 @@ const USAGE = `usage: clerk <command> [options]
 commands:
   process <file> [--json]                    triage one document
   batch <file|dir>... [--concurrency <n>]    triage many documents as one batch
-  trace <runId> [--json]                     print a run's step-by-step trace
+  trace <runId> [--json | --otel]            print a run's trace; --otel as OTLP/JSON
   runs [--status <s>] [--type <t>] [--batch <id>]
        [--from <date>] [--to <date>] [--limit <n>]
                                              list recent runs; dates are days in CLERK_TIMEZONE
@@ -38,10 +39,14 @@ class UsageError extends Error {}
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 
-function printTrace(clerk: Clerk, runId: string, json: boolean): void {
+function printTrace(clerk: Clerk, runId: string, json: boolean, otel = false): void {
   const run = clerk.runs.get(runId);
   if (!run) throw new NotFoundError(`run ${runId} not found`);
   const steps = clerk.runs.steps(runId);
+  if (otel) {
+    console.log(JSON.stringify(toOtlp(run, steps), null, 2));
+    return;
+  }
   console.log(
     json
       ? JSON.stringify({ run, steps }, null, 2)
@@ -64,6 +69,7 @@ async function serve(clerk: Clerk): Promise<void> {
     clearInterval(expiring);
     await app.close();
     await runner.drain(15_000);
+    await clerk.otlp?.flush();
     await clerk.webhooks?.stop();
     clerk.close();
   };
@@ -170,7 +176,7 @@ async function run(clerk: Clerk, positionals: string[], values: Options): Promis
     }
     case "trace":
       if (!arg) throw new UsageError("trace needs a run id");
-      printTrace(clerk, arg, values.json);
+      printTrace(clerk, arg, values.json, values.otel);
       return 0;
     case "runs": {
       const limit = Number(values.limit);
@@ -244,6 +250,7 @@ async function run(clerk: Clerk, positionals: string[], values: Options): Promis
 
 const OPTIONS = {
   json: { type: "boolean", default: false },
+  otel: { type: "boolean", default: false },
   status: { type: "string" },
   limit: { type: "string", default: "20" },
   note: { type: "string" },
@@ -289,6 +296,7 @@ async function main(argv: string[]): Promise<number> {
   } finally {
     // One attempt at whatever this command enqueued; retries are left to `clerk serve`.
     await clerk.webhooks?.deliverDue();
+    await clerk.otlp?.flush();
     clerk.close();
   }
 }
