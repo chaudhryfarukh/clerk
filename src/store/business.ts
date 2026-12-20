@@ -254,13 +254,16 @@ export class BusinessStore {
     return row && toPayment(row);
   }
 
-  insertPayment(payment: Payment): void {
-    this.db
+  /** Returns false when a payment for the same vendor and invoice number already exists. */
+  insertPayment(payment: Payment): boolean {
+    const result = this.db
       .prepare(
         `INSERT INTO payments (id, invoice_id, vendor_id, invoice_number, amount_minor, currency, pay_on, run_id, approved_by, created_at)
-         VALUES (@id, @invoiceId, @vendorId, @invoiceNumber, @amountMinor, @currency, @payOn, @runId, @approvedBy, @createdAt)`,
+         VALUES (@id, @invoiceId, @vendorId, @invoiceNumber, @amountMinor, @currency, @payOn, @runId, @approvedBy, @createdAt)
+         ON CONFLICT (vendor_id, invoice_number) DO NOTHING`,
       )
       .run({ ...payment, createdAt: new Date().toISOString() });
+    return result.changes === 1;
   }
 
   listPayments(): Payment[] {
