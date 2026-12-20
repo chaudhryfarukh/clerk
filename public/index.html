@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>clerk - runs</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">clerk <span class="muted">agent runs</span></div>
+      <div class="muted" id="model"></div>
+    </header>
+    <main class="layout">
+      <section class="runs" aria-label="Runs">
+        <div class="runs-head">
+          <label class="muted" for="filter">Status</label>
+          <select id="filter">
+            <option value="">all</option>
+            <option value="awaiting_approval">awaiting approval</option>
+            <option value="running">running</option>
+            <option value="completed">completed</option>
+            <option value="failed">failed</option>
+          </select>
+        </div>
+        <ol id="run-list" class="run-list"></ol>
+      </section>
+      <section class="detail" id="detail" aria-live="polite">
+        <p class="empty muted">Select a run to see its timeline.</p>
+      </section>
+    </main>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

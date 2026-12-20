@@ -1,0 +1,217 @@
+// Plain DOM, no build step. Every value from the API is inserted as text, never as
+// HTML: documents are untrusted input and end up in traces.
+
+const list = document.getElementById("run-list");
+const detail = document.getElementById("detail");
+const filter = document.getElementById("filter");
+let selected = window.location.hash.slice(1) || null;
+
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") el.className = value;
+    else el.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : String(child));
+  }
+  return el;
+}
+
+const fmt = {
+  int: (n) => (n ?? 0).toLocaleString("en-US"),
+  usd: (n) => (n === null || n === undefined ? "n/a" : `$${n.toFixed(n < 0.01 ? 5 : 4)}`),
+  ms: (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`),
+  when: (iso) =>
+    new Date(iso).toLocaleString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  status: (s) => s.split("_").join(" "),
+};
+
+function status(value) {
+  return h("span", { class: `status ${value}` }, fmt.status(value));
+}
+
+async function getJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  return res.json();
+}
+
+async function refreshList() {
+  const params = new URLSearchParams({ limit: "100" });
+  if (filter.value) params.set("status", filter.value);
+  const { runs } = await getJson(`/runs?${params}`);
+  list.replaceChildren(
+    ...runs.map((run) =>
+      h(
+        "li",
+        {},
+        h(
+          "a",
+          { href: `#${run.id}`, "aria-current": run.id === selected ? "true" : null },
+          h("span", { class: "run-name" }, run.sourceName ?? run.id),
+          status(run.status),
+          h(
+            "span",
+            { class: "run-meta muted" },
+            `${run.documentType ?? "unclassified"} · ${run.modelCalls} model calls · ${fmt.when(run.createdAt)}`,
+          ),
+        ),
+      ),
+    ),
+  );
+  if (runs.length === 0) list.append(h("li", { class: "muted" }, h("a", {}, "No runs yet.")));
+}
+
+function tiles(run) {
+  const tile = (value, label) =>
+    h(
+      "div",
+      { class: "tile" },
+      h("div", { class: "value" }, value),
+      h("div", { class: "label muted" }, label),
+    );
+  const input = run.inputTokens + run.cacheReadTokens + run.cacheWriteTokens;
+  return h(
+    "div",
+    { class: "tiles" },
+    tile(fmt.int(run.modelCalls), "model calls"),
+    tile(`${fmt.int(input)} / ${fmt.int(run.outputTokens)}`, "tokens in / out"),
+    tile(fmt.usd(run.costUsd), `est. cost (${run.model})`),
+    tile(fmt.ms(run.activeMs), "active time"),
+  );
+}
+
+function policyLines(hits) {
+  return hits.map((hit) => h("div", { class: "policy" }, h("b", {}, hit.rule), ` ${hit.reason}`));
+}
+
+function banner(run, steps) {
+  if (run.status === "awaiting_approval") {
+    const held = steps.filter((s) => s.status === "awaiting_approval").slice(-3);
+    return h(
+      "div",
+      { class: "banner", role: "status" },
+      h("strong", {}, "Waiting for a human decision"),
+      held.map((s) => policyLines(s.policy?.hits ?? [])),
+      h("code", {}, `clerk approve ${run.id} --reviewer <you>`),
+      h("code", {}, `clerk reject ${run.id} --reviewer <you> --reason "..."`),
+    );
+  }
+  if (run.status === "failed") {
+    return h(
+      "div",
+      { class: "banner failed", role: "status" },
+      h("strong", {}, `Failed: ${run.failureReason}. `),
+      run.failureDetail ?? "",
+    );
+  }
+  return run.summary ? h("p", { class: "summary" }, run.summary) : null;
+}
+
+function numbers(step) {
+  const parts = [fmt.ms(step.latencyMs)];
+  if (step.kind === "model") {
+    parts.push(
+      `${fmt.int(step.inputTokens)} in / ${fmt.int(step.outputTokens)} out`,
+      fmt.usd(step.costUsd),
+    );
+  }
+  return parts.join(" · ");
+}
+
+function stepRow(step, maxLatency) {
+  const width = maxLatency > 0 ? Math.max(1, (step.latencyMs / maxLatency) * 100) : 1;
+  const approval = step.policy?.approval;
+  return h(
+    "li",
+    { class: "step" },
+    h("span", { class: "seq" }, step.seq),
+    h("span", { class: "kind" }, step.kind),
+    h("span", { class: "name" }, step.name),
+    status(step.status),
+    h(
+      "div",
+      { class: "bar-track", title: `${step.name}: ${fmt.ms(step.latencyMs)}` },
+      h("div", { class: "bar", style: `width:${width.toFixed(1)}%` }),
+    ),
+    h("span", { class: "nums" }, numbers(step)),
+    h(
+      "div",
+      { class: "step-extra" },
+      policyLines(step.policy?.hits ?? []),
+      approval
+        ? h(
+            "div",
+            { class: "policy muted" },
+            `${approval.approved ? "approved" : "rejected"} by ${approval.reviewer}`,
+          )
+        : null,
+      h(
+        "details",
+        {},
+        h("summary", {}, "input / output"),
+        h("pre", {}, JSON.stringify({ input: step.input, output: step.output }, null, 2)),
+      ),
+    ),
+  );
+}
+
+async function showRun(id) {
+  const { run, steps } = await getJson(`/runs/${encodeURIComponent(id)}`);
+  const maxLatency = Math.max(0, ...steps.map((s) => s.latencyMs));
+  detail.replaceChildren(
+    h("h1", {}, run.sourceName ?? run.id),
+    h(
+      "div",
+      { class: "muted" },
+      `${run.id} · `,
+      status(run.status),
+      ` · ${run.documentType ?? "unclassified"} · started ${fmt.when(run.createdAt)}`,
+    ),
+    tiles(run),
+    banner(run, steps),
+    h(
+      "ol",
+      { class: "timeline" },
+      steps.map((s) => stepRow(s, maxLatency)),
+    ),
+    h(
+      "details",
+      { class: "doc" },
+      h("summary", {}, "document (redacted)"),
+      h("pre", { dir: "auto" }, run.documentPreview),
+    ),
+  );
+}
+
+async function tick() {
+  try {
+    await refreshList();
+    if (selected) await showRun(selected);
+  } catch (err) {
+    detail.replaceChildren(h("p", { class: "muted" }, String(err)));
+  }
+}
+
+window.addEventListener("hashchange", () => {
+  selected = window.location.hash.slice(1) || null;
+  void tick();
+});
+filter.addEventListener("change", () => void refreshList());
+
+getJson("/healthz")
+  .then((health) => {
+    document.getElementById("model").textContent = `model: ${health.model}`;
+  })
+  .catch(() => {});
+
+void tick();
+setInterval(() => void tick(), 3000);
