@@ -6,18 +6,24 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Clerk } from "../clerk.js";
 import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "../errors.js";
+import { summarize } from "../store/batches.js";
 import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
 import { Runner } from "./runner.js";
 
 const MAX_DOCUMENT_BYTES = 256 * 1024;
+const MAX_BATCH_DOCUMENTS = 100;
 const PUBLIC_DIR = fileURLToPath(new URL("../../public", import.meta.url));
 
 const CreateRunBody = z.strictObject({
   text: z.string().trim().min(1, "text is empty"),
   source_name: z.string().max(200).optional(),
 });
+const CreateBatchBody = z.strictObject({
+  documents: z.array(CreateRunBody).min(1).max(MAX_BATCH_DOCUMENTS),
+});
 const ListRunsQuery = z.object({
   status: z.enum(["running", "awaiting_approval", "completed", "failed"]).optional(),
+  batch: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 const ApproveBody = z
@@ -56,6 +62,18 @@ function decodeText(buffer: Buffer): string {
   }
 }
 
+function checkSize(document: string): string {
+  if (Buffer.byteLength(document) > MAX_DOCUMENT_BYTES) {
+    throw new HttpError(413, `document is larger than ${MAX_DOCUMENT_BYTES} bytes`);
+  }
+  return document;
+}
+
+function idempotencyKeyOf(request: FastifyRequest): string | null {
+  const raw = request.headers["idempotency-key"];
+  return raw === undefined ? null : parse(IdempotencyKey, raw);
+}
+
 function bearer(request: FastifyRequest): string | undefined {
   return /^Bearer (\S+)$/.exec(request.headers.authorization ?? "")?.[1];
 }
@@ -91,6 +109,12 @@ export function buildServer(clerk: Clerk) {
       isServiceToken(given) ||
       (given !== undefined && clerk.reviewers.authenticate(given));
     done(valid ? undefined : new HttpError(401, "missing or invalid bearer token"));
+  };
+
+  // A reviewer's token on a submission records who put the document in.
+  const requesterOf = (request: FastifyRequest): Reviewer | null => {
+    const given = bearer(request);
+    return given === undefined ? null : (clerk.reviewers.authenticate(given) ?? null);
   };
 
   // Decisions always need a person: the service token is not enough, and there is no
@@ -143,15 +167,13 @@ export function buildServer(clerk: Clerk) {
       document = body.text;
       sourceName = body.source_name ?? null;
     }
-    if (Buffer.byteLength(document) > MAX_DOCUMENT_BYTES) {
-      throw new HttpError(413, `document is larger than ${MAX_DOCUMENT_BYTES} bytes`);
-    }
-    const rawKey = request.headers["idempotency-key"];
-    const idempotencyKey = rawKey === undefined ? null : parse(IdempotencyKey, rawKey);
-
-    const given = bearer(request);
-    const requestedBy = given === undefined ? null : (clerk.reviewers.authenticate(given) ?? null);
-    const { run, created } = clerk.submit({ document, sourceName, idempotencyKey, requestedBy });
+    checkSize(document);
+    const { run, created } = clerk.submit({
+      document,
+      sourceName,
+      idempotencyKey: idempotencyKeyOf(request),
+      requestedBy: requesterOf(request),
+    });
     if (created) runner.start(run.id);
     return reply
       .status(created ? 202 : 200)
@@ -160,9 +182,46 @@ export function buildServer(clerk: Clerk) {
   });
 
   app.get("/runs", (request) => {
-    const query = parse(ListRunsQuery, request.query);
-    return { runs: clerk.runs.list(query) };
+    const { batch, ...query } = parse(ListRunsQuery, request.query);
+    return { runs: clerk.runs.list({ ...query, batchId: batch }) };
   });
+
+  app.post(
+    "/batches",
+    // JSON escaping can double a document's size on the wire.
+    { preHandler: requireToken, bodyLimit: MAX_BATCH_DOCUMENTS * MAX_DOCUMENT_BYTES * 2 },
+    async (request, reply) => {
+      const documents: { document: string; sourceName: string | null }[] = [];
+      if (request.isMultipart()) {
+        const files = request.files({
+          limits: { files: MAX_BATCH_DOCUMENTS, fileSize: MAX_DOCUMENT_BYTES },
+        });
+        for await (const file of files) {
+          const document = decodeText(await file.toBuffer()).trim();
+          if (!document) throw new HttpError(400, `${file.filename || "a file"} is empty`);
+          documents.push({ document, sourceName: file.filename || null });
+        }
+        if (documents.length === 0) throw new HttpError(400, "multipart request has no files");
+      } else {
+        const body = parse(CreateBatchBody, request.body);
+        for (const d of body.documents) {
+          documents.push({ document: checkSize(d.text), sourceName: d.source_name ?? null });
+        }
+      }
+      const { batch, runs, created } = clerk.submitBatch({
+        documents,
+        idempotencyKey: idempotencyKeyOf(request),
+        requestedBy: requesterOf(request),
+      });
+      if (created) for (const run of runs) runner.start(run.id);
+      return reply
+        .status(created ? 202 : 200)
+        .header("location", `/batches/${batch.id}`)
+        .send(batchView(batch.id));
+    },
+  );
+
+  app.get<{ Params: { id: string } }>("/batches/:id", (request) => batchView(request.params.id));
 
   app.get<{ Params: { id: string } }>("/runs/:id", (request) => {
     const run = clerk.runs.get(request.params.id);
@@ -227,6 +286,13 @@ export function buildServer(clerk: Clerk) {
       return reply.status(202).send({ run: clerk.runs.mustGet(request.params.id) });
     },
   );
+
+  function batchView(id: string) {
+    const batch = clerk.batches.get(id);
+    if (!batch) throw new NotFoundError(`batch ${id} not found`);
+    const runs = clerk.runs.inBatch(id);
+    return { batch, summary: summarize(runs), runs };
+  }
 
   return { app, runner };
 }

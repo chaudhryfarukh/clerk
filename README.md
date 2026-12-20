@@ -82,6 +82,7 @@ npm run clerk -- approve <runId> --note "Confirmed by phone"
 npm run clerk -- trace <runId>
 npm run clerk -- runs --status awaiting_approval
 npm run clerk -- retry <runId>                       # continue a run that failed part-way
+npm run clerk -- batch samples/ --concurrency 4      # every sample as one batch, with a summary
 
 npm run eval                                         # 14 labelled cases, prints a table
 npm run dev                                          # API and dashboard on http://127.0.0.1:3000
@@ -100,19 +101,21 @@ With `CLERK_PROVIDER=auto` (the default) clerk uses Claude whenever `ANTHROPIC_A
 
 ### API
 
-| Method and path                 | Body                                         | Responses                                                                                    |
-| ------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `POST /runs`                    | `{"text", "source_name"?}` or multipart file | 202 new run; 200 same `Idempotency-Key` and document; 409 same key, other document; 413; 415 |
-| `GET /runs`                     | `?status=&limit=`                            | 200 list, newest first                                                                       |
-| `GET /runs/:id`                 |                                              | 200 run and steps; 404                                                                       |
-| `POST /runs/:id/approve`        | `{"note"?}`, reviewer token                  | 202 resumed; 401; 409 if the run is not awaiting approval                                    |
-| `POST /runs/:id/reject`         | `{"reason"}`, reviewer token                 | 202 resumed; 401; 409 if the run is not awaiting approval                                    |
-| `POST /runs/:id/retry`          |                                              | 202 continued from its checkpoint; 409 unless the run failed with a retryable reason         |
-| `GET /reviewers/me`             | reviewer token                               | 200 the reviewer the token belongs to; 401                                                   |
-| `GET /reviewers`                | admin token                                  | 200 list (never tokens); 403 for non-admins                                                  |
-| `POST /reviewers`               | `{"name", "role"?}`, admin token             | 201 with the new token, shown once; 409 if the name is taken                                 |
-| `POST /reviewers/:name/disable` | admin token                                  | 200; the reviewer's token stops working at once                                              |
-| `GET /healthz`                  |                                              | 200 with model, the model a stand-in imitates, and active and queued run counts              |
+| Method and path                 | Body                                                           | Responses                                                                                    |
+| ------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `POST /runs`                    | `{"text", "source_name"?}` or multipart file                   | 202 new run; 200 same `Idempotency-Key` and document; 409 same key, other document; 413; 415 |
+| `GET /runs`                     | `?status=&batch=&limit=`                                       | 200 list, newest first                                                                       |
+| `GET /runs/:id`                 |                                                                | 200 run and steps; 404                                                                       |
+| `POST /batches`                 | `{"documents": [{"text", "source_name"?}]}` or multipart files | 202 one run per document, up to 100; 200 same `Idempotency-Key` and documents; 409           |
+| `GET /batches/:id`              |                                                                | 200 batch, summary (counts by status and type, tokens, cost) and runs in submission order    |
+| `POST /runs/:id/approve`        | `{"note"?}`, reviewer token                                    | 202 resumed; 401; 409 if the run is not awaiting approval                                    |
+| `POST /runs/:id/reject`         | `{"reason"}`, reviewer token                                   | 202 resumed; 401; 409 if the run is not awaiting approval                                    |
+| `POST /runs/:id/retry`          |                                                                | 202 continued from its checkpoint; 409 unless the run failed with a retryable reason         |
+| `GET /reviewers/me`             | reviewer token                                                 | 200 the reviewer the token belongs to; 401                                                   |
+| `GET /reviewers`                | admin token                                                    | 200 list (never tokens); 403 for non-admins                                                  |
+| `POST /reviewers`               | `{"name", "role"?}`, admin token                               | 201 with the new token, shown once; 409 if the name is taken                                 |
+| `POST /reviewers/:name/disable` | admin token                                                    | 200; the reviewer's token stops working at once                                              |
+| `GET /healthz`                  |                                                                | 200 with model, the model a stand-in imitates, and active and queued run counts              |
 
 ```bash
 curl -s -F file=@samples/invoice-04-ar.txt localhost:3000/runs
@@ -121,7 +124,9 @@ curl -s -X POST localhost:3000/runs/<id>/approve -H "authorization: Bearer $CLER
   -H 'content-type: application/json' -d '{"note": "Confirmed by phone"}'
 ```
 
-Runs execute in the background of the API process, at most `CLERK_MAX_CONCURRENT_RUNS` (default 4) at a time so a burst of uploads cannot open hundreds of model requests at once; the rest wait in arrival order. Poll `GET /runs/:id` or watch the dashboard. Approve and reject always take a reviewer's token (`Authorization: Bearer clerk_...`) and record that reviewer; a name in the body is rejected. If `CLERK_API_TOKEN` is set, `POST /runs` and retries need it or any reviewer's token.
+Runs execute in the background of the API process, at most `CLERK_MAX_CONCURRENT_RUNS` (default 4) at a time so a burst of uploads cannot open hundreds of model requests at once; the rest wait in arrival order. Poll `GET /runs/:id` or watch the dashboard. Approve and reject always take a reviewer's token (`Authorization: Bearer clerk_...`) and record that reviewer; a name in the body is rejected. If `CLERK_API_TOKEN` is set, `POST /runs`, `POST /batches` and retries need it or any reviewer's token.
+
+A batch records all of its runs in one transaction, so a bad document refuses the whole request rather than leaving half of it submitted. `clerk batch <file|dir>...` does the same from the command line, reading every file before starting any run, then prints each run as it finishes and a summary with the runs that need a reviewer or a retry; it exits 1 if any run failed.
 
 A run waits for a decision for `CLERK_APPROVAL_TTL_HOURS` (default 72; `0` waits forever). After that `clerk serve` rejects the held calls itself, checking once a minute, with `system:expiry` as the reviewer and a `run.decided` event whose decision is `expired`; the agent then routes the document to a team as it would after any rejection. Without a server, `clerk expire` does the same sweep, for cron. Expiry and a reviewer's decision take the same atomic claim, so a run is decided once.
 

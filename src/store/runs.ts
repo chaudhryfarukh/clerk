@@ -31,6 +31,7 @@ export interface Run {
   requester: { id: string; name: string } | null;
   /** When the run last paused for approval. */
   pausedAt: string | null;
+  batchId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -114,6 +115,7 @@ function toRun(r: Row): Run {
         ? null
         : { id: r.requested_by as string, name: r.requester_name as string },
     pausedAt: r.paused_at as string | null,
+    batchId: r.batch_id as string | null,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
   };
@@ -164,14 +166,15 @@ export class RunStore {
     model: string;
     standInFor: string | null;
     requestedBy?: string | null;
+    batchId?: string | null;
     state: unknown;
   }): Run {
     const now = new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO runs (id, status, source_name, document_sha256, document_preview, idempotency_key,
-           model, stand_in_for, requested_by, state, created_at, updated_at)
-         VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           model, stand_in_for, requested_by, batch_id, state, created_at, updated_at)
+         VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         params.id,
@@ -182,6 +185,7 @@ export class RunStore {
         params.model,
         params.standInFor,
         params.requestedBy ?? null,
+        params.batchId ?? null,
         JSON.stringify(params.state),
         now,
         now,
@@ -207,7 +211,25 @@ export class RunStore {
   }
 
   /** Newest first, with counts of calls the policy blocked or a reviewer decided on. */
-  list(params: { limit: number; status?: RunStatus | undefined }): RunListItem[] {
+  list(params: {
+    limit: number;
+    status?: RunStatus | undefined;
+    batchId?: string | undefined;
+  }): RunListItem[] {
+    return this.select(
+      "(@status IS NULL OR r.status = @status) AND (@batch IS NULL OR r.batch_id = @batch)",
+      "r.created_at DESC, r.id DESC",
+      { status: params.status ?? null, batch: params.batchId ?? null, limit: params.limit },
+    );
+  }
+
+  /** A batch's runs in the order their documents were submitted. */
+  inBatch(batchId: string): RunListItem[] {
+    // rowid follows insertion order; ids and timestamps can tie within one transaction.
+    return this.select("r.batch_id = @batch", "r.rowid", { batch: batchId, limit: -1 });
+  }
+
+  private select(where: string, order: string, params: Record<string, unknown>): RunListItem[] {
     const rows = this.db
       .prepare(
         `SELECT r.*, rv.name AS requester_name,
@@ -219,11 +241,11 @@ export class RunStore {
            (SELECT count(*) FROM trace_steps s
              WHERE s.run_id = r.id AND s.kind = 'tool' AND s.status = 'rejected') AS rejected_calls
          FROM runs r LEFT JOIN reviewers rv ON rv.id = r.requested_by
-         WHERE @status IS NULL OR r.status = @status
-         ORDER BY r.created_at DESC, r.id DESC
+         WHERE ${where}
+         ORDER BY ${order}
          LIMIT @limit`,
       )
-      .all({ status: params.status ?? null, limit: params.limit }) as Row[];
+      .all(params) as Row[];
     return rows.map((r) => ({
       ...toRun(r),
       blockedCalls: r.blocked_calls as number,
