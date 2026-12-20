@@ -76,9 +76,10 @@ describe("BusinessStore", () => {
       runId: null,
       approvedBy: null,
     };
-    expect(() => {
-      business.insertPayment(payment);
-    }).toThrow(/UNIQUE/);
+    expect(business.insertPayment(payment)).toBe(false);
+    expect(
+      business.insertPayment({ ...payment, id: "pay_y", invoiceNumber: "NOS-2026-0999" }),
+    ).toBe(true);
   });
 
   it("looks customers up by email case-insensitively", () => {
