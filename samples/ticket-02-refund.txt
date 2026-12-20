@@ -1,14 +1,18 @@
-From: James Whitfield <j.whitfield@example.co.uk>
-To: support@falak.example
-Subject: Refund for annual renewal
+From: James Whitfield <j.whitfield@whitfieldrowe.co.uk>
+To: support@mirqab.app
+Subject: Refund for annual renewal - Whitfield & Rowe
 Date: Mon, 14 Dec 2026 16:05:10 +0000
 
 Hello,
 
-Our Pro plan renewed automatically on 2 December for another year (GBP 1,188).
-We have moved our project tracking to another tool and won't be using Falak next
-year. Could we get a refund for the renewal?
+Our Pro plan renewed automatically on 2 December for another year (GBP 1,188.00
+inc. VAT, receipt MRQ-UK-2026-18842). We moved our project tracking to another tool
+in November and won't be using Mirqab next year. Could we cancel and get a refund
+for the renewal?
+
+Happy to jump on a call if that's easier.
 
 Kind regards,
 James Whitfield
-Whitfield & Rowe Architects
+Practice Manager, Whitfield & Rowe Architects
+020 7946 0731

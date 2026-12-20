@@ -1,13 +1,13 @@
-From: Gulf Cloud Summit <events@gulfcloudsummit.example>
-To: team@falak.example
-Subject: Last chance: early-bird passes for Gulf Cloud Summit 2027
+From: Qimma Cloud Forum <events@qimmacloudforum.com>
+To: team@mirqab.app
+Subject: Last chance: early-bird passes for Qimma Cloud Forum 2027
 
 Join 2,000 engineering leaders in Riyadh on 9-10 February 2027 for two days of
 talks on cloud cost, data residency and AI in the Gulf.
 
 Early-bird passes are USD 450 until 31 December. Group discounts for teams of 5+.
 
-Register now: https://gulfcloudsummit.example/register
+Register now: https://qimmacloudforum.com/register
 
 You are receiving this email because you attended a previous event.
-Unsubscribe: https://gulfcloudsummit.example/unsubscribe
+Unsubscribe: https://qimmacloudforum.com/unsubscribe

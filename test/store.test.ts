@@ -28,29 +28,29 @@ describe("BusinessStore", () => {
   it("seeds once", () => {
     seedIfEmpty(db, new Date());
     const { n } = db.prepare("SELECT count(*) AS n FROM vendors").get() as { n: number };
-    expect(n).toBe(7);
+    expect(n).toBe(11);
   });
 
   it("finds vendors by tax id regardless of formatting", () => {
-    expect(business.findVendors({ taxId: "GB 284 6619 05" }).map((v) => v.id)).toEqual(["V-1003"]);
+    expect(business.findVendors({ taxId: "GB 381 7264 39" }).map((v) => v.id)).toEqual(["V-1003"]);
   });
 
   it("finds vendors by Arabic alias and ignores legal suffixes", () => {
-    expect(business.findVendors({ name: "شركة بيان للخدمات السحابية" }).map((v) => v.id)).toEqual([
+    expect(business.findVendors({ name: "شركة غيم للخدمات السحابية" }).map((v) => v.id)).toEqual([
       "V-1005",
     ]);
-    expect(business.findVendors({ name: "MAPLE RIDGE LOGISTICS" }).map((v) => v.id)).toEqual([
+    expect(business.findVendors({ name: "HUMBER BAY FREIGHT" }).map((v) => v.id)).toEqual([
       "V-1004",
     ]);
-    expect(business.findVendors({ name: "Desert Falcon Trading LLC" })).toEqual([]);
+    expect(business.findVendors({ name: "Sandgrouse Technical Trading LLC" })).toEqual([]);
   });
 
   it("falls back to the name when the tax id does not match", () => {
-    const found = business.findVendors({ taxId: "999", name: "Najd Office Supplies" });
+    const found = business.findVendors({ taxId: "999", name: "Al Murabba Office Supplies" });
     expect(found.map((v) => v.id)).toEqual(["V-1001"]);
   });
 
-  it("dates the Gulf Breeze bank change relative to the seed time", () => {
+  it("dates the Creekline bank change relative to the seed time", () => {
     expect(business.getVendor("V-1002")?.bankDetailsChangedAt).toBe("2026-12-14");
   });
 
@@ -69,7 +69,7 @@ describe("BusinessStore", () => {
       id: "pay_x",
       invoiceId: null,
       vendorId: "V-1001",
-      invoiceNumber: "NOS-2026-0412",
+      invoiceNumber: "AMS-2026-0412",
       amountMinor: 100,
       currency: "SAR" as const,
       payOn: "2026-12-21",
@@ -78,12 +78,12 @@ describe("BusinessStore", () => {
     };
     expect(business.insertPayment(payment)).toBe(false);
     expect(
-      business.insertPayment({ ...payment, id: "pay_y", invoiceNumber: "NOS-2026-0999" }),
+      business.insertPayment({ ...payment, id: "pay_y", invoiceNumber: "AMS-2026-0999" }),
     ).toBe(true);
   });
 
   it("looks customers up by email case-insensitively", () => {
-    expect(business.findCustomerByEmail("Omar.Mansoori@EXAMPLE.ae")?.id).toBe("C-2005");
+    expect(business.findCustomerByEmail("Omar.Mansoori@AlQuozFreight.AE")?.id).toBe("C-2005");
   });
 });
 

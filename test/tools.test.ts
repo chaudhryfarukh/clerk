@@ -4,7 +4,7 @@ import { BusinessStore } from "../src/store/business.js";
 import { openDb } from "../src/store/db.js";
 import { RunStore } from "../src/store/runs.js";
 import { seedIfEmpty } from "../src/store/seed.js";
-import { NAJD_INVOICE } from "./helpers.js";
+import { MURABBA_INVOICE } from "./helpers.js";
 
 function context(now = new Date("2026-12-20T09:00:00Z")): ToolContext {
   const db = openDb(":memory:");
@@ -53,7 +53,7 @@ describe("tool schemas", () => {
 describe("extract_invoice_fields", () => {
   it("stores the invoice and reports a clean VAT check", () => {
     const ctx = context();
-    const out = call("extract_invoice_fields", NAJD_INVOICE, ctx);
+    const out = call("extract_invoice_fields", MURABBA_INVOICE, ctx);
     expect(out).toMatchObject({ total: "SAR 4,830.00", needs_review: false });
     expect(ctx.business.getInvoice(out.invoice_id as string)).toMatchObject({
       totalMinor: 483000,
@@ -64,7 +64,7 @@ describe("extract_invoice_fields", () => {
   it("flags a VAT mismatch for review instead of failing", () => {
     const out = call(
       "extract_invoice_fields",
-      { ...NAJD_INVOICE, vat_amount: 603, total: 4803 },
+      { ...MURABBA_INVOICE, vat_amount: 603, total: 4803 },
       context(),
     );
     expect(out).toMatchObject({ needs_review: true });
@@ -75,10 +75,10 @@ describe("extract_invoice_fields", () => {
 
   it("rejects amounts with three decimals and due dates before issue dates", () => {
     expect(() =>
-      call("extract_invoice_fields", { ...NAJD_INVOICE, total: 4830.005 }, context()),
+      call("extract_invoice_fields", { ...MURABBA_INVOICE, total: 4830.005 }, context()),
     ).toThrow(ToolError);
     expect(() =>
-      call("extract_invoice_fields", { ...NAJD_INVOICE, due_date: "2026-12-01" }, context()),
+      call("extract_invoice_fields", { ...MURABBA_INVOICE, due_date: "2026-12-01" }, context()),
     ).toThrow(/due_date is before issue_date/);
   });
 });
@@ -87,7 +87,7 @@ describe("schedule_payment", () => {
   it("pays an overdue invoice today in Riyadh, rolled past the Saudi weekend", () => {
     // 22:00 UTC on Thursday the 24th is already Friday the 25th in Riyadh.
     const ctx = context(new Date("2026-12-24T22:00:00Z"));
-    const inv = call("extract_invoice_fields", { ...NAJD_INVOICE, due_date: "2026-12-10" }, ctx);
+    const inv = call("extract_invoice_fields", { ...MURABBA_INVOICE, due_date: "2026-12-10" }, ctx);
     const out = call(
       "schedule_payment",
       {
@@ -104,7 +104,7 @@ describe("schedule_payment", () => {
 
   it("falls back to payment terms when the invoice has no due date", () => {
     const ctx = context();
-    const inv = call("extract_invoice_fields", { ...NAJD_INVOICE, due_date: null }, ctx);
+    const inv = call("extract_invoice_fields", { ...MURABBA_INVOICE, due_date: null }, ctx);
     const out = call(
       "schedule_payment",
       {
@@ -122,7 +122,7 @@ describe("schedule_payment", () => {
 
   it("refuses a second payment for the same invoice even without the policy", () => {
     const ctx = context();
-    const inv = call("extract_invoice_fields", NAJD_INVOICE, ctx);
+    const inv = call("extract_invoice_fields", MURABBA_INVOICE, ctx);
     const input = {
       invoice_id: inv.invoice_id,
       vendor_id: "V-1001",
@@ -137,9 +137,9 @@ describe("schedule_payment", () => {
 
 describe("lookups", () => {
   it("masks vendor bank details", () => {
-    const out = call("lookup_vendor", { name: "Najd", tax_id: null }, context());
+    const out = call("lookup_vendor", { name: "Al Murabba", tax_id: null }, context());
     const [vendor] = out.matches as Record<string, unknown>[];
-    expect(vendor?.bank_hint).toBe("IBAN ending 1234");
+    expect(vendor?.bank_hint).toBe("IBAN ending 8439");
     expect(JSON.stringify(out)).not.toContain("SA44");
   });
 

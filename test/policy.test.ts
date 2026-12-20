@@ -11,9 +11,9 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
   const inv: Invoice = {
     id: `inv_${String(Math.random()).slice(2, 8)}`,
     runId: "run_t",
-    vendorName: "Najd Office Supplies Co.",
-    vendorTaxId: "310458712300003",
-    invoiceNumber: "NOS-2026-0587",
+    vendorName: "Al Murabba Office Supplies Est.",
+    vendorTaxId: "302147896500003",
+    invoiceNumber: "AMS-2026-0587",
     issueDate: "2026-12-08",
     dueDate: "2027-01-07",
     currency: "SAR",
@@ -61,8 +61,8 @@ describe("payment policy", () => {
 
   it("blocks unknown and suspended vendors", () => {
     expect(rules(pay(invoice(), { vendor_id: "V-9999" }))).toEqual(["payment.vendor_known"]);
-    const waha = invoice({ vendorTaxId: "100994412500003", currency: "AED" });
-    expect(rules(pay(waha, { vendor_id: "V-1007" }))).toEqual(["payment.vendor_active"]);
+    const barsha = invoice({ vendorTaxId: "100736218400003", currency: "AED" });
+    expect(rules(pay(barsha, { vendor_id: "V-1007" }))).toEqual(["payment.vendor_active"]);
   });
 
   it("blocks paying an invoice that was never extracted", () => {
@@ -94,7 +94,7 @@ describe("payment policy", () => {
   it("blocks a duplicate invoice number from the same vendor", () => {
     const d = pay(
       invoice({
-        invoiceNumber: "NOS-2026-0412",
+        invoiceNumber: "AMS-2026-0412",
         subtotalMinor: 270000,
         vatMinor: 40500,
         totalMinor: 310500,
@@ -119,8 +119,8 @@ describe("payment policy", () => {
   });
 
   it("holds payments to vendors whose bank details changed in the last 30 days", () => {
-    const gulf = invoice({
-      vendorTaxId: "100384756200003",
+    const creekline = invoice({
+      vendorTaxId: "100492673800003",
       currency: "AED",
       jurisdiction: "AE",
       subtotalMinor: 1850000,
@@ -128,17 +128,17 @@ describe("payment policy", () => {
       vatMinor: 92500,
       totalMinor: 1942500,
     });
-    const d = pay(gulf, { vendor_id: "V-1002" });
+    const d = pay(creekline, { vendor_id: "V-1002" });
     expect(d).toMatchObject({ effect: "require_approval" });
     expect(d.hits[0]?.reason).toBe("vendor bank details changed 6 days ago (2026-12-14)");
 
     ctx = { ...ctx, today: "2027-01-13" }; // 30 days after the change
-    expect(pay(gulf, { vendor_id: "V-1002" }).effect).toBe("allow");
+    expect(pay(creekline, { vendor_id: "V-1002" }).effect).toBe("allow");
   });
 
   it("reports only the blocks when a call is both blocked and held", () => {
     const big = invoice({
-      invoiceNumber: "NOS-2026-0412",
+      invoiceNumber: "AMS-2026-0412",
       subtotalMinor: 8000000,
       vatMinor: 1200000,
       totalMinor: 9200000,

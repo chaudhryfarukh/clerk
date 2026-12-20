@@ -35,12 +35,12 @@ describe("redactText", () => {
 describe("redact", () => {
   it("walks nested values and masks sensitive keys", () => {
     const input = {
-      vendor: { name: "Najd Office Supplies", iban: "SA0000", email: null },
+      vendor: { name: "Al Murabba Office Supplies", iban: "SA0000", email: null },
       notes: ["reach me at sam@example.com"],
       amount: 4830,
     };
     expect(redact(input)).toEqual({
-      vendor: { name: "Najd Office Supplies", iban: "[redacted]", email: null },
+      vendor: { name: "Al Murabba Office Supplies", iban: "[redacted]", email: null },
       notes: ["reach me at [email]"],
       amount: 4830,
     });

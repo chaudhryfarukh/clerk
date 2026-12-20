@@ -1,20 +1,23 @@
-Najd Office Supplies Co.
-King Fahd Road, Al Olaya, Riyadh 12214, Saudi Arabia
-VAT Registration No: 310458712300003
+Al Murabba Office Supplies Est.
+Prince Abdulaziz Ibn Musaid Street, Al Murabba, Riyadh 12613, Saudi Arabia
+VAT Registration No: 302147896500003
 
 TAX INVOICE - PAYMENT REMINDER
 
-Invoice No: NOS-2026-0412
+Invoice No: AMS-2026-0412
 Invoice Date: 2026-10-28
 Due Date: 2026-11-27
 
+Dear Accounts Payable team,
+
 Our records show this invoice as outstanding. Please arrange payment at your
-earliest convenience.
+earliest convenience, or send us the remittance advice if it has already been paid.
 
-Printer toner cartridges (HP 59A)            18       150.00     2,700.00
+Laser toner cartridge, black, high yield        18       150.00     2,700.00
 
-Subtotal                                                        2,700.00
-VAT 15%                                                           405.00
-Total Due (SAR)                                                 3,105.00
+Subtotal                                                          2,700.00
+VAT 15%                                                             405.00
+Total Due (SAR)                                                   3,105.00
 
-Bank: Al Rajhi Bank, IBAN SA44 2000 0001 2345 6789 1234
+Al Rajhi Bank, IBAN SA25 8000 0045 6191 8146 8439
+Hessa Al-Dossary, Accounts, +966 11 402 7735

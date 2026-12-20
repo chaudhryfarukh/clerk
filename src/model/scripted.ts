@@ -215,7 +215,7 @@ function draft(
       `سيتابع فريق ${TEAM_AR[team] ?? team} طلبك ويرد عليك في هذه المحادثة.`,
       "",
       "مع التحية،",
-      "فريق دعم فلك",
+      "فريق دعم مرقاب",
     ].join("\n");
   }
   const opening: Record<Category, string> = {
@@ -235,7 +235,7 @@ function draft(
     `Our ${team.replace("_", " ")} team has your ticket and will follow up here.`,
     "",
     "Best regards,",
-    "Falak Support",
+    "Mirqab Support",
   ].join("\n");
 }
 

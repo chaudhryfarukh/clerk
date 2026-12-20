@@ -2,9 +2,11 @@ import { addDays, localDate } from "../domain/calendar.js";
 import { normalizeForSearch } from "../domain/text.js";
 import type { Db } from "./db.js";
 
-// Fictional master data for "Falak Software", a B2B software company with offices in
-// Riyadh, Dubai, London and Toronto. Names, numbers and addresses are invented; emails
-// use reserved example domains.
+// Fictional master data for Mirqab Software, a B2B software company with offices in
+// Riyadh, Dubai, London and Toronto. Every company, person, address and number here is
+// invented. Phone numbers use ranges reserved for fiction where one exists (NANP 555-01xx,
+// Ofcom's drama ranges). IBANs and tax numbers carry valid check digits so they pass
+// format checks, but they were generated, not copied from real accounts.
 
 interface VendorSeed {
   id: string;
@@ -24,82 +26,129 @@ interface VendorSeed {
 const VENDORS: VendorSeed[] = [
   {
     id: "V-1001",
-    name: "Najd Office Supplies Co.",
-    aliases: ["Najd Office Supplies", "مؤسسة نجد للمستلزمات المكتبية"],
+    name: "Al Murabba Office Supplies Est.",
+    aliases: ["Al Murabba Office Supplies", "مؤسسة المربع للمستلزمات المكتبية"],
     country: "SA",
-    taxId: "310458712300003",
+    taxId: "302147896500003",
     currency: "SAR",
-    iban: "SA4420000001234567891234",
+    iban: "SA2580000045619181468439",
     status: "active",
     termsDays: 30,
   },
   {
     id: "V-1002",
-    name: "Gulf Breeze Facilities LLC",
-    aliases: ["Gulf Breeze Facilities", "Gulf Breeze Facilities Management"],
+    name: "Creekline Facility Services LLC",
+    aliases: ["Creekline Facility Services", "Creekline FM"],
     country: "AE",
-    taxId: "100384756200003",
+    taxId: "100492673800003",
     currency: "AED",
-    iban: "AE070331234567890123456",
+    // Switched from Emirates NBD to Mashreq after the vendor's letter; not yet verified.
+    iban: "AE570337114127447036285",
     bankChangedDaysAgo: 6,
     status: "active",
     termsDays: 30,
   },
   {
     id: "V-1003",
-    name: "Thames Valley Print Ltd",
-    aliases: ["Thames Valley Print"],
+    name: "Ropemaker Print Studio Ltd",
+    aliases: ["Ropemaker Print Studio", "Ropemaker Print"],
     country: "GB",
-    taxId: "GB284661905",
+    taxId: "GB381726439",
     currency: "GBP",
-    iban: "GB29NWBK60161331926819",
+    iban: "GB93BARC20325319713512",
     status: "active",
     termsDays: 30,
   },
   {
     id: "V-1004",
-    name: "Maple Ridge Logistics Inc.",
-    aliases: ["Maple Ridge Logistics"],
+    name: "Humber Bay Freight Inc.",
+    aliases: ["Humber Bay Freight"],
     country: "CA",
     region: "ON",
-    taxId: "784512369RT0001",
+    taxId: "814527362RT0001",
     currency: "CAD",
-    bankAccount: "transit 04512, institution 003, account 7744210",
+    bankAccount: "transit 05172, institution 003, account 1093384",
     status: "active",
     termsDays: 45,
   },
   {
     id: "V-1005",
-    name: "Bayan Cloud Services",
-    aliases: ["Bayan Cloud", "شركة بيان للخدمات السحابية"],
+    name: "Ghaim Cloud Services Co.",
+    aliases: ["Ghaim Cloud", "شركة غيم للخدمات السحابية"],
     country: "SA",
-    taxId: "302918475600003",
+    taxId: "311875402900003",
     currency: "SAR",
-    iban: "SA0380000000608010167519",
+    iban: "SA8310000059092804327843",
     status: "active",
     termsDays: 30,
   },
   {
     id: "V-1006",
-    name: "Cascade Data Tools LLC",
-    aliases: ["Cascade Data Tools"],
+    name: "Pinecrest Telemetry LLC",
+    aliases: ["Pinecrest Telemetry"],
     country: "US",
-    taxId: "91-4410273",
+    taxId: "93-2714508",
     currency: "USD",
-    bankAccount: "ACH routing 125000105, account 66108812",
+    bankAccount: "ACH routing 323070872, account 4418026615",
     status: "active",
     termsDays: 30,
   },
   {
     id: "V-1007",
-    name: "Al Waha Catering",
-    aliases: ["الواحة للتموين"],
+    name: "Barsha Kitchen Catering Services LLC",
+    aliases: ["Barsha Kitchen Catering", "مطبخ البرشاء لخدمات التموين"],
     country: "AE",
-    taxId: "100994412500003",
+    taxId: "100736218400003",
     currency: "AED",
-    iban: "AE460260001015048791101",
+    iban: "AE250306825182592023305",
+    // Suspended after two failed food-safety inspections at the Dubai office pantry.
     status: "suspended",
     termsDays: 15,
+  },
+  {
+    id: "V-1008",
+    name: "Takhassusi Business Suites Co.",
+    aliases: ["Takhassusi Business Suites", "شركة التخصصي لمكاتب الأعمال"],
+    country: "SA",
+    taxId: "300681247300003",
+    currency: "SAR",
+    iban: "SA1005000027131833200471",
+    status: "active",
+    termsDays: 15,
+  },
+  {
+    id: "V-1009",
+    name: "Hale & Northcote LLP",
+    aliases: ["Hale and Northcote", "Hale Northcote"],
+    country: "GB",
+    taxId: "GB265901352",
+    currency: "GBP",
+    iban: "GB81HBUK40051536019364",
+    status: "active",
+    termsDays: 30,
+  },
+  {
+    id: "V-1010",
+    name: "Dundas Ember Coffee Roasters Inc.",
+    aliases: ["Dundas Ember Coffee", "Dundas Ember"],
+    country: "CA",
+    region: "ON",
+    taxId: "703219543RT0001",
+    currency: "CAD",
+    bankAccount: "transit 01842, institution 004, account 5527190",
+    status: "active",
+    termsDays: 30,
+  },
+  {
+    id: "V-1011",
+    name: "Marina Arc Recruitment FZ-LLC",
+    aliases: ["Marina Arc Recruitment", "Marina Arc"],
+    country: "AE",
+    taxId: "100248917600003",
+    currency: "AED",
+    iban: "AE600868089750478711792",
+    status: "active",
+    termsDays: 30,
   },
 ];
 
@@ -107,9 +156,9 @@ const CUSTOMERS = [
   [
     "C-2001",
     "Priya Natarajan",
-    "priya.natarajan@example.com",
-    "+1 (416) 555-0142",
-    "Lakeshore Analytics",
+    "priya.natarajan@danforthpayroll.ca",
+    "+1 416 555 0142",
+    "Danforth Payroll Services",
     "CA",
     "Business",
     "standard",
@@ -118,8 +167,8 @@ const CUSTOMERS = [
   [
     "C-2002",
     "James Whitfield",
-    "j.whitfield@example.co.uk",
-    "+44 161 496 0731",
+    "j.whitfield@whitfieldrowe.co.uk",
+    "+44 20 7946 0731",
     "Whitfield & Rowe Architects",
     "GB",
     "Pro (annual)",
@@ -129,9 +178,9 @@ const CUSTOMERS = [
   [
     "C-2003",
     "نورة العتيبي",
-    "noura.otaibi@example.sa",
+    "noura.alotaibi@sarawatretail.sa",
     "+966 55 012 3487",
-    "Rawabi Retail Group",
+    "Sarawat Retail Group",
     "SA",
     "Business",
     "standard",
@@ -140,9 +189,9 @@ const CUSTOMERS = [
   [
     "C-2004",
     "ليلى حداد",
-    "layla.haddad@example.sa",
+    "layla.haddad@hittinlogistics.sa",
     "+966 50 771 2045",
-    "Sadeem Logistics",
+    "Hittin Logistics",
     "SA",
     "Business (annual)",
     "standard",
@@ -151,9 +200,9 @@ const CUSTOMERS = [
   [
     "C-2005",
     "Omar Al-Mansoori",
-    "omar.mansoori@example.ae",
+    "omar.mansoori@alquozfreight.ae",
     "+971 50 412 7789",
-    "Emirates Freight Hub",
+    "Al Quoz Freightways",
     "AE",
     "Enterprise",
     "vip",
@@ -162,10 +211,54 @@ const CUSTOMERS = [
   [
     "C-2006",
     "Sarah Okafor",
-    "sarah.okafor@example.com",
-    "+1 512 555 0187",
-    "Okafor Dental Group",
-    "US",
+    "sarah.okafor@canonburydental.co.uk",
+    "+44 20 7946 0518",
+    "Canonbury Dental Group",
+    "GB",
+    "Pro",
+    "standard",
+    "en",
+  ],
+  [
+    "C-2007",
+    "Faisal Al-Qahtani",
+    "faisal.alqahtani@arqaevents.sa",
+    "+966 54 338 9120",
+    "Arqa Events",
+    "SA",
+    "Enterprise",
+    "vip",
+    "en",
+  ],
+  [
+    "C-2008",
+    "Emily Tran",
+    "emily@junctionbikeworks.ca",
+    "+1 647 555 0119",
+    "Junction Bike Works",
+    "CA",
+    "Starter",
+    "standard",
+    "en",
+  ],
+  [
+    "C-2009",
+    "Rania Khoury",
+    "rania.khoury@deiraspice.ae",
+    "+971 4 228 6403",
+    "Deira Spice Traders",
+    "AE",
+    "Business",
+    "standard",
+    "en",
+  ],
+  [
+    "C-2010",
+    "Tom Brennan",
+    "tom@brennanlettings.co.uk",
+    "+44 20 7946 0284",
+    "Brennan Lettings",
+    "GB",
     "Pro",
     "standard",
     "en",
@@ -220,7 +313,14 @@ const ARTICLES = [
     title: "Reporting suspected phishing or payment fraud",
     language: "en",
     team: "security",
-    body: "Falak will never ask you to change bank details or pay a new account by email. Forward suspicious messages to the security team and do not act on them. Changes to supplier bank details are verified by a call-back to a number already on file.",
+    body: "Mirqab will never ask you to change bank details or pay a new account by email. Forward suspicious messages to the security team and do not act on them. Changes to supplier bank details are verified by a call-back to a number already on file.",
+  },
+  {
+    id: "KB-108",
+    title: "Cancelling or downgrading a plan",
+    language: "en",
+    team: "billing",
+    body: "Owners can cancel or move to a smaller plan from Settings > Billing > Plan. A cancellation takes effect at the end of the current billing period and the workspace becomes read-only for 60 days before it is deleted. Annual plans cancelled within 30 days of renewal are refunded pro rata; see the refund policy.",
   },
   {
     id: "KB-201",
@@ -235,6 +335,13 @@ const ARTICLES = [
     language: "ar",
     team: "billing",
     body: "يمكن إضافة رقم تسجيل ضريبة القيمة المضافة (١٥ رقماً في المملكة العربية السعودية) أو رقم التسجيل الضريبي في الإمارات من الإعدادات ثم الفوترة ثم البيانات الضريبية. يمكن إعادة إصدار الفواتير الصادرة خلال آخر ٩٠ يوماً متضمنة الرقم الضريبي عند الطلب.",
+  },
+  {
+    id: "KB-203",
+    title: "تصدير البيانات من مساحة العمل",
+    language: "ar",
+    team: "technical_support",
+    body: "يستطيع مسؤولو مساحة العمل تصدير جميع السجلات بصيغة CSV من الإعدادات ثم البيانات ثم التصدير. يصل رابط التنزيل بالبريد الإلكتروني خلال ساعة إذا تجاوز حجم الملف ١ جيجابايت.",
   },
 ];
 
@@ -273,10 +380,29 @@ export function seedIfEmpty(db: Db, now: Date): void {
       insertArticle.run(a.id, a.title, a.body, a.language, a.team);
       indexArticle.run(a.id, normalizeForSearch(`${a.title} ${a.body}`));
     }
-    // Already paid through the ERP last month; a resubmission must be caught.
-    db.prepare(
+    // Paid through the ERP before Clerk existed. Resubmissions of these must be caught.
+    const insertPayment = db.prepare(
       `INSERT INTO payments (id, invoice_id, vendor_id, invoice_number, amount_minor, currency, pay_on, run_id, approved_by, created_at)
-       VALUES ('pay_seed_0412', NULL, 'V-1001', 'NOS-2026-0412', 310500, 'SAR', ?, NULL, 'erp-import', ?)`,
-    ).run(addDays(today, -24), now.toISOString());
+       VALUES (?, NULL, ?, ?, ?, ?, ?, NULL, 'erp-import', ?)`,
+    );
+    const history: [string, string, string, number, string, number][] = [
+      ["pay_seed_0412", "V-1001", "AMS-2026-0412", 310500, "SAR", 24],
+      ["pay_seed_11704", "V-1002", "CFS-INV-11704", 1942500, "AED", 20],
+      ["pay_seed_23981", "V-1003", "RPS-23981", 61200, "GBP", 41],
+      ["pay_seed_29877", "V-1004", "HBF-29877", 603420, "CAD", 33],
+      ["pay_seed_0688", "V-1005", "GCS-2026-0688", 7820000, "SAR", 79],
+      ["pay_seed_1203", "V-1008", "TBS-2026-1203", 2875000, "SAR", 19],
+    ];
+    for (const [id, vendor, number, amount, currency, daysAgo] of history) {
+      insertPayment.run(
+        id,
+        vendor,
+        number,
+        amount,
+        currency,
+        addDays(today, -daysAgo),
+        now.toISOString(),
+      );
+    }
   })();
 }

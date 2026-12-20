@@ -189,7 +189,7 @@ export type SchedulePayment = z.infer<typeof SchedulePaymentInput>;
 const classifyDocument = defineTool({
   name: "classify_document",
   description:
-    "Record what kind of document this is. Call it first, once per document. invoice: a supplier bill asking Falak to pay. support_ticket: a customer asking Falak for help. other: anything else (newsletters, marketing, misdirected mail).",
+    "Record what kind of document this is. Call it first, once per document. invoice: a supplier bill asking Mirqab to pay. support_ticket: a customer asking Mirqab for help. other: anything else (newsletters, marketing, misdirected mail).",
   input: ClassifyInput,
   run(input, ctx) {
     ctx.runs.setDocumentType(ctx.runId, input.document_type);

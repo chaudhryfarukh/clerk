@@ -160,7 +160,7 @@ describe("approvals", () => {
     expect(res.statusCode).toBe(202);
     await runner.settled(runId);
     expect(clerk.runs.mustGet(runId).status).toBe("completed");
-    expect(clerk.business.findPayment("V-1002", "GBF-INV-11872")?.approvedBy).toBe("maha.alharbi");
+    expect(clerk.business.findPayment("V-1002", "CFS-INV-11872")?.approvedBy).toBe("maha.alharbi");
   });
 
   it("lets exactly one of two concurrent decisions through", async () => {

@@ -112,10 +112,10 @@ export function resultOf(request: ModelRequest, n = 0): Record<string, unknown> 
   return JSON.parse(String(result?.content)) as Record<string, unknown>;
 }
 
-export const NAJD_INVOICE = {
-  vendor_name: "Najd Office Supplies Co.",
-  vendor_tax_id: "310458712300003",
-  invoice_number: "NOS-2026-0587",
+export const MURABBA_INVOICE = {
+  vendor_name: "Al Murabba Office Supplies Est.",
+  vendor_tax_id: "302147896500003",
+  invoice_number: "AMS-2026-0587",
   issue_date: "2026-12-08",
   due_date: "2027-01-07",
   currency: "SAR",
