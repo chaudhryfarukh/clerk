@@ -134,12 +134,17 @@ export const ClassifyInput = z.strictObject({
 });
 
 export const ExtractInvoiceInput = z.strictObject({
+  document_kind: z
+    .enum(["invoice", "credit_note"])
+    .describe(
+      "credit_note for a credit note or credit memo, which reduces what Mirqab owes and is never paid; otherwise invoice",
+    ),
   vendor_name: z.string().min(1),
   vendor_tax_id: z
     .string()
     .nullable()
     .describe("VAT number, TRN or GST/HST number as printed, or null if absent"),
-  invoice_number: z.string().min(1),
+  invoice_number: z.string().min(1).describe("The document's own number, also for a credit note"),
   issue_date: isoDate.describe("YYYY-MM-DD"),
   due_date: isoDate.nullable().describe("YYYY-MM-DD, or null if the invoice has none"),
   currency: z.enum(CURRENCIES),
@@ -152,7 +157,12 @@ export const ExtractInvoiceInput = z.strictObject({
   subtotal: money.describe("Amount before VAT/GST, as a plain number"),
   vat_rate: z.number().min(0).max(100).describe("Percent, e.g. 15 for 15%; 0 if none is charged"),
   vat_amount: money,
-  total: money.describe("Amount payable including VAT/GST"),
+  total: money.describe(
+    "Amount including VAT/GST, before deducting anything already paid; as a positive number for a credit note too",
+  ),
+  amount_paid: money.describe(
+    "Deposits, retainers or advances the document shows as already paid against it; 0 if none",
+  ),
 });
 
 export const LookupVendorInput = z.strictObject({
@@ -231,7 +241,11 @@ const extractInvoiceFields = defineTool({
     const subtotalMinor = minor(input.subtotal, "subtotal");
     const vatMinor = minor(input.vat_amount, "vat_amount");
     const totalMinor = minor(input.total, "total");
+    const amountPaidMinor = minor(input.amount_paid, "amount_paid");
     if (totalMinor === 0) throw new ToolError("total is zero; re-read the amount payable");
+    if (amountPaidMinor > totalMinor) {
+      throw new ToolError("amount_paid is more than the total; re-read both");
+    }
 
     const vat = checkVat({
       jurisdiction: input.jurisdiction,
@@ -256,12 +270,19 @@ const extractInvoiceFields = defineTool({
       vatRate: input.vat_rate,
       vatMinor,
       totalMinor,
+      kind: input.document_kind,
+      amountPaidMinor,
       vatOk: vat.ok,
       vatIssues: vat.issues,
     });
+    const balanceMinor = totalMinor - amountPaidMinor;
     return {
       invoice_id: id,
       total: formatMoney(totalMinor, input.currency),
+      // The model is told what to do next in the result, where it is hard to miss.
+      ...(input.document_kind === "credit_note"
+        ? { payable: false, note: "A credit note is not paid. Route it to accounts_payable." }
+        : { balance_due: formatMoney(balanceMinor, input.currency) }),
       vat_check: {
         applicable: vat.applicable,
         ok: vat.ok,

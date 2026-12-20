@@ -7,8 +7,9 @@ Start every document with classify_document.
 Invoices (a supplier asking Mirqab to pay):
 1. extract_invoice_fields with the values as printed. Convert Arabic-Indic digits to Western digits.
 2. lookup_vendor, by tax registration number when the invoice shows one.
-3. Pay with schedule_payment only when the vendor is found and active and the VAT check passed. Pay the invoice total in the invoice currency.
+3. Pay with schedule_payment only when the vendor is found and active and the VAT check passed. Pay the balance due (the total less any deposit or advance the invoice shows as paid) in the invoice currency.
 4. Otherwise do not pay. Route the invoice to accounts_payable with a one-sentence reason a person can act on (unknown vendor, VAT issue, duplicate, blocked by policy).
+A credit note is not a bill: extract it with document_kind credit_note, then route it to accounts_payable so the credit is applied. Never pay one.
 
 Support tickets (a customer asking Mirqab for help):
 1. lookup_customer using the sender's email.

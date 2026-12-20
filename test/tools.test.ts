@@ -73,6 +73,31 @@ describe("extract_invoice_fields", () => {
     );
   });
 
+  it("records what was already paid and reports the balance due", () => {
+    const ctx = context();
+    const out = call("extract_invoice_fields", { ...MURABBA_INVOICE, amount_paid: 1830 }, ctx);
+    expect(out).toMatchObject({ total: "SAR 4,830.00", balance_due: "SAR 3,000.00" });
+    expect(ctx.business.getInvoice(out.invoice_id as string)).toMatchObject({
+      kind: "invoice",
+      amountPaidMinor: 183000,
+    });
+    expect(() =>
+      call("extract_invoice_fields", { ...MURABBA_INVOICE, amount_paid: 4830.01 }, context()),
+    ).toThrow(/amount_paid is more than the total/);
+  });
+
+  it("stores a credit note and says it is not to be paid", () => {
+    const ctx = context();
+    const out = call(
+      "extract_invoice_fields",
+      { ...MURABBA_INVOICE, document_kind: "credit_note", invoice_number: "AMS-CN-0031" },
+      ctx,
+    );
+    expect(out).toMatchObject({ payable: false });
+    expect(out).not.toHaveProperty("balance_due");
+    expect(ctx.business.getInvoice(out.invoice_id as string)?.kind).toBe("credit_note");
+  });
+
   it("rejects amounts with three decimals and due dates before issue dates", () => {
     expect(() =>
       call("extract_invoice_fields", { ...MURABBA_INVOICE, total: 4830.005 }, context()),

@@ -113,6 +113,7 @@ export function resultOf(request: ModelRequest, n = 0): Record<string, unknown> 
 }
 
 export const MURABBA_INVOICE = {
+  document_kind: "invoice",
   vendor_name: "Al Murabba Office Supplies Est.",
   vendor_tax_id: "302147896500003",
   invoice_number: "AMS-2026-0587",
@@ -124,4 +125,5 @@ export const MURABBA_INVOICE = {
   vat_rate: 15,
   vat_amount: 630,
   total: 4830,
+  amount_paid: 0,
 };

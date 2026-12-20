@@ -1,6 +1,6 @@
 import { daysBetween } from "../domain/calendar.js";
 import { formatMoney, toMinor, type Currency } from "../domain/money.js";
-import type { BusinessStore } from "../store/business.js";
+import { balanceDueMinor, type BusinessStore } from "../store/business.js";
 import type { SchedulePayment } from "./tools.js";
 
 // The policy layer runs in code, before a tool executes, and does not trust the
@@ -98,21 +98,34 @@ export const RULES: Rule[] = [
           `tax id on the invoice (${invoice.vendorTaxId}) does not match vendor ${vendor.id} (${vendor.taxId})`,
         );
   }),
+  paymentRule("payment.not_credit_note", (input, { business }) =>
+    business.getInvoice(input.invoice_id)?.kind === "credit_note"
+      ? deny(
+          `${input.invoice_id} is a credit note; accounts payable applies credits, nobody pays them`,
+        )
+      : null,
+  ),
   paymentRule("payment.amount_matches_invoice", (input, { business }) => {
     const invoice = business.getInvoice(input.invoice_id);
-    if (!invoice) return null;
+    if (!invoice || invoice.kind === "credit_note") return null;
+    const due = balanceDueMinor(invoice);
+    if (due === 0) {
+      return deny(`nothing is due: ${invoice.invoiceNumber} was paid in full in advance`);
+    }
     let amount: number;
     try {
       amount = toMinor(input.amount);
     } catch {
       return deny("amount has more than two decimal places");
     }
-    if (input.currency !== invoice.currency || amount !== invoice.totalMinor) {
-      return deny(
-        `payment of ${formatMoney(amount, input.currency)} does not equal the invoice total ${formatMoney(invoice.totalMinor, invoice.currency)}`,
-      );
-    }
-    return null;
+    if (input.currency === invoice.currency && amount === due) return null;
+    const paid = invoice.amountPaidMinor;
+    return deny(
+      `payment of ${formatMoney(amount, input.currency)} does not equal the balance due ${formatMoney(due, invoice.currency)}` +
+        (paid > 0
+          ? ` (total ${formatMoney(invoice.totalMinor, invoice.currency)} less ${formatMoney(paid, invoice.currency)} already paid)`
+          : ""),
+    );
   }),
   paymentRule("payment.vat_check_passed", (input, { business }) => {
     const invoice = business.getInvoice(input.invoice_id);

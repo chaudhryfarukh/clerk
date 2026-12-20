@@ -91,6 +91,11 @@ function tool(name: string, input: Record<string, unknown>): Action {
   return { kind: "tool", name, input };
 }
 
+// Amounts are read as floats; subtracting two of them can leave a trailing 0.0000001.
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 function lastOf(calls: Call[], name: string): Call | undefined {
   return calls.findLast((c) => c.name === name);
 }
@@ -119,6 +124,7 @@ function nextInvoiceStep(document: string, calls: Call[]): Action {
       return route("document", null, `Could not read ${missing.join(", ")} from the invoice.`);
     }
     return tool("extract_invoice_fields", {
+      document_kind: fields.kind,
       vendor_name: fields.vendorName,
       vendor_tax_id: fields.vendorTaxId,
       invoice_number: fields.invoiceNumber,
@@ -130,6 +136,7 @@ function nextInvoiceStep(document: string, calls: Call[]): Action {
       vat_rate: fields.vatRate ?? 0,
       vat_amount: fields.vatAmount ?? 0,
       total: fields.total,
+      amount_paid: fields.amountPaid,
     });
   }
   if (!extracted.result) {
@@ -140,6 +147,13 @@ function nextInvoiceStep(document: string, calls: Call[]): Action {
     );
   }
   const invoiceId = extracted.result.invoice_id as string;
+  if (fields.kind === "credit_note") {
+    return route(
+      "invoice",
+      invoiceId,
+      `Credit note ${fields.invoiceNumber ?? ""} for ${String(extracted.result.total)} is a credit, not a bill; apply it to the vendor's account.`,
+    );
+  }
 
   const lookups = calls.filter((c) => c.name === "lookup_vendor");
   const lastLookup = lookups.at(-1);
@@ -177,7 +191,7 @@ function nextInvoiceStep(document: string, calls: Call[]): Action {
     return tool("schedule_payment", {
       invoice_id: invoiceId,
       vendor_id: vendor.vendor_id,
-      amount: fields.total,
+      amount: round2((fields.total ?? 0) - fields.amountPaid),
       currency: fields.currency,
       pay_on: null,
     });

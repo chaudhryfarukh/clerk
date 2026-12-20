@@ -16,6 +16,7 @@ export interface Classification {
 }
 
 export interface InvoiceFields {
+  kind: "invoice" | "credit_note";
   vendorName: string | null;
   vendorTaxId: string | null;
   invoiceNumber: string | null;
@@ -27,6 +28,7 @@ export interface InvoiceFields {
   vatRate: number | null;
   vatAmount: number | null;
   total: number | null;
+  amountPaid: number;
 }
 
 export interface TicketFields {
@@ -47,8 +49,14 @@ function prepare(text: string): string[] {
     .map((l) => l.trim());
 }
 
+const CREDIT_HEADING = /^(?:tax\s+)?credit\s+(?:note|memo)\b|^إشعار دائن/i;
 const HEADING = /^(tax\s+)?invoice\b|^فاتورة ضريبية/i;
-const INVOICE_NO = /^(?:invoice\s*(?:no\.?|number|#)|رقم الفاتورة)\s*[:#.]?\s*(.+)$/i;
+const INVOICE_NO =
+  /^(?:(?:invoice|credit\s+note)\s*(?:no\.?|number|#)|رقم (?:الفاتورة|الإشعار))\s*[:#.]?\s*(.+)$/i;
+// Checked before TOTAL: "Balance due" and "less deposit paid" lines also contain amounts.
+const AMOUNT_PAID =
+  /\b(?:less|deduct)\b.*\b(?:paid|deposit|advance|retainer)\b|^(?:amount|deposit|advance|retainer)\s+(?:already\s+)?(?:paid|received)\b|مدفوع(?:ة)? مقدماً|الدفعة المقدمة/i;
+const BALANCE = /\bbalance\s+(?:due|payable)\b|الرصيد المستحق/i;
 const TAX_ID =
   /(?:vat\s*reg(?:istration)?\.?\s*(?:no\.?|number)?|\btrn\b|gst\/hst(?:\s+registration)?(?:\s*no\.?)?|الرقم الضريبي|رقم التسجيل الضريبي)\s*[:.]?\s*([A-Z]{0,2}[\d ]{8,}(?:\s?RT\d{4})?)/i;
 // No \b here: it is ASCII-only and never matches after an Arabic word.
@@ -153,6 +161,7 @@ function detectJurisdiction(currency: Currency | null, lines: string[]): string 
 export function readInvoice(text: string): InvoiceFields {
   const lines = prepare(text);
   const fields: InvoiceFields = {
+    kind: lines.slice(0, 15).some((l) => CREDIT_HEADING.test(l)) ? "credit_note" : "invoice",
     vendorName: null,
     vendorTaxId: null,
     invoiceNumber: null,
@@ -164,6 +173,7 @@ export function readInvoice(text: string): InvoiceFields {
     vatRate: null,
     vatAmount: null,
     total: null,
+    amountPaid: 0,
   };
   fields.jurisdiction = detectJurisdiction(fields.currency, lines);
   fields.vendorName = lines.find((l) => l.length > 0) ?? null;
@@ -181,7 +191,12 @@ export function readInvoice(text: string): InvoiceFields {
     if (DUE_DATE.test(line) && !fields.dueDate)
       fields.dueDate = findDate(line.replace(ISSUE_DATE, ""));
 
-    if (SUBTOTAL.test(line)) {
+    if (AMOUNT_PAID.test(line)) {
+      fields.amountPaid += lastAmount(line) ?? 0;
+    } else if (BALANCE.test(line)) {
+      // Derived from the total and amount paid; the extraction tool recomputes it.
+      continue;
+    } else if (SUBTOTAL.test(line)) {
       fields.subtotal = lastAmount(line);
     } else if (VAT_LINE.test(line) && /%/.test(line) && !TAX_ID.test(line)) {
       const rate = /(\d+(?:\.\d+)?)\s*%/.exec(line);
@@ -230,7 +245,7 @@ export function classify(text: string): Classification {
   const language = arabicRatio(text) > 0.3 ? "ar" : "en";
 
   let invoice = 0;
-  if (lines.slice(0, 15).some((l) => HEADING.test(l))) invoice += 2;
+  if (lines.slice(0, 15).some((l) => HEADING.test(l) || CREDIT_HEADING.test(l))) invoice += 2;
   if (lines.some((l) => INVOICE_NO.test(l))) invoice += 1;
   if (lines.some((l) => SUBTOTAL.test(l))) invoice += 1;
   if (lines.some((l) => VAT_LINE.test(l) && /%/.test(l))) invoice += 1;
