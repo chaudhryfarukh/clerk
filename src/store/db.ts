@@ -174,6 +174,16 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (run_id, tool_use_id)
   );
   `,
+  `
+  CREATE TABLE reviewers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    role TEXT NOT NULL CHECK (role IN ('reviewer', 'admin')),
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    disabled_at TEXT
+  );
+  `,
 ];
 
 export function openDb(path: string): Db {

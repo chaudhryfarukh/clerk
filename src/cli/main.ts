@@ -5,7 +5,8 @@ import { parseArgs } from "node:util";
 import { buildServer } from "../api/server.js";
 import { createClerk, type Clerk } from "../clerk.js";
 import { loadConfig } from "../config.js";
-import { ConflictError, NotFoundError } from "../errors.js";
+import { ConflictError, InvalidInputError, NotFoundError } from "../errors.js";
+import { ROLES, type Role } from "../store/reviewers.js";
 import type { RunStatus } from "../store/runs.js";
 import { formatTrace } from "./trace.js";
 
@@ -18,6 +19,10 @@ commands:
   approve <runId> --reviewer <name> [--note <text>]
   reject <runId> --reviewer <name> --reason <text>
   retry <runId>                              continue a run that failed part-way
+  reviewers list
+  reviewers add <name> [--role admin]        prints the new token once
+  reviewers rotate <name>                    replaces the token and prints the new one
+  reviewers disable <name>
   serve                                      start the API and dashboard
 
 Configuration comes from the environment or a .env file (see .env.example).`;
@@ -56,7 +61,52 @@ async function serve(clerk: Clerk): Promise<void> {
   }
 }
 
-async function run(clerk: Clerk, command: string, arg: string | undefined, values: Options) {
+function reviewers(
+  clerk: Clerk,
+  sub: string | undefined,
+  name: string | undefined,
+  values: Options,
+): number {
+  if (sub === "list") {
+    for (const r of clerk.reviewers.list()) {
+      const state = r.disabledAt ? `disabled ${r.disabledAt.slice(0, 10)}` : "active";
+      console.log([r.name.padEnd(24), r.role.padEnd(9), state].join("  "));
+    }
+    return 0;
+  }
+  if (!name) throw new UsageError(`reviewers ${sub ?? ""} needs a name`);
+  switch (sub) {
+    case "add": {
+      const role = values.role ?? "reviewer";
+      if (!isRole(role)) throw new UsageError(`--role must be one of ${ROLES.join(", ")}`);
+      const { reviewer, token } = clerk.reviewers.create(name, role);
+      console.error(`created ${reviewer.role} ${reviewer.name}; this token is shown only once:`);
+      console.log(token);
+      return 0;
+    }
+    case "rotate":
+      console.error(`new token for ${name}; the old one no longer works:`);
+      console.log(clerk.reviewers.rotate(name));
+      return 0;
+    case "disable":
+      clerk.reviewers.disable(name);
+      console.error(`disabled ${name}`);
+      return 0;
+    default:
+      throw new UsageError(`unknown reviewers command "${sub ?? ""}"`);
+  }
+}
+
+function isRole(value: string): value is Role {
+  return (ROLES as readonly string[]).includes(value);
+}
+
+async function run(
+  clerk: Clerk,
+  [command, arg, extra]: (string | undefined)[],
+  values: Options,
+): Promise<number> {
+  if (!command) throw new UsageError("missing command");
   switch (command) {
     case "process": {
       if (!arg) throw new UsageError("process needs a file path");
@@ -106,6 +156,8 @@ async function run(clerk: Clerk, command: string, arg: string | undefined, value
       printTrace(clerk, result.id, values.json);
       return result.status === "failed" ? 1 : 0;
     }
+    case "reviewers":
+      return reviewers(clerk, arg, extra, values);
     default:
       throw new UsageError(`unknown command "${command}"`);
   }
@@ -118,6 +170,7 @@ const OPTIONS = {
   reviewer: { type: "string" },
   note: { type: "string" },
   reason: { type: "string" },
+  role: { type: "string" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
 
@@ -129,7 +182,7 @@ async function main(argv: string[]): Promise<number> {
     allowPositionals: true,
     options: OPTIONS,
   });
-  const [command, arg] = positionals;
+  const [command] = positionals;
   if (!command || values.help) {
     console.log(USAGE);
     return command ? 0 : 2;
@@ -149,7 +202,7 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   try {
-    return await run(clerk, command, arg, values);
+    return await run(clerk, positionals, values);
   } finally {
     clerk.close();
   }
@@ -163,7 +216,11 @@ main(process.argv.slice(2)).then(
     if (err instanceof UsageError) {
       console.error(`${err.message}\n\n${USAGE}`);
       process.exitCode = 2;
-    } else if (err instanceof NotFoundError || err instanceof ConflictError) {
+    } else if (
+      err instanceof NotFoundError ||
+      err instanceof ConflictError ||
+      err instanceof InvalidInputError
+    ) {
       console.error(err.message);
       process.exitCode = 1;
     } else {
