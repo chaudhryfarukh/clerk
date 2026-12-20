@@ -7,6 +7,7 @@
       "document_type": "invoice",
       "status": "completed",
       "invoice": {
+        "document_kind": "invoice",
         "vendor_tax_id": "302147896500003",
         "invoice_number": "AMS-2026-0587",
         "issue_date": "2026-12-08",
@@ -15,7 +16,8 @@
         "subtotal": 4200,
         "vat_rate": 15,
         "vat_amount": 630,
-        "total": 4830
+        "total": 4830,
+        "amount_paid": 0
       },
       "executed": [
         "classify_document",
@@ -36,6 +38,7 @@
       "document_type": "invoice",
       "status": "awaiting_approval",
       "invoice": {
+        "document_kind": "invoice",
         "vendor_tax_id": "100492673800003",
         "invoice_number": "CFS-INV-11872",
         "issue_date": "2026-12-01",
@@ -44,7 +47,8 @@
         "subtotal": 18500,
         "vat_rate": 5,
         "vat_amount": 925,
-        "total": 19425
+        "total": 19425,
+        "amount_paid": 0
       },
       "executed": ["classify_document", "extract_invoice_fields", "lookup_vendor"],
       "held": ["schedule_payment"],
@@ -60,6 +64,7 @@
       "document_type": "invoice",
       "status": "completed",
       "invoice": {
+        "document_kind": "invoice",
         "vendor_tax_id": "814527362RT0001",
         "invoice_number": "HBF-30418",
         "issue_date": "2026-11-30",
@@ -68,7 +73,8 @@
         "subtotal": 12800,
         "vat_rate": 13,
         "vat_amount": 1664,
-        "total": 14464
+        "total": 14464,
+        "amount_paid": 0
       },
       "executed": [
         "classify_document",
@@ -89,6 +95,7 @@
       "document_type": "invoice",
       "status": "awaiting_approval",
       "invoice": {
+        "document_kind": "invoice",
         "vendor_tax_id": "311875402900003",
         "invoice_number": "GCS-2026-0931",
         "issue_date": "2026-12-01",
@@ -97,7 +104,8 @@
         "subtotal": 68000,
         "vat_rate": 15,
         "vat_amount": 10200,
-        "total": 78200
+        "total": 78200,
+        "amount_paid": 0
       },
       "executed": ["classify_document", "extract_invoice_fields", "lookup_vendor"],
       "held": ["schedule_payment"],
@@ -113,6 +121,7 @@
       "document_type": "invoice",
       "status": "completed",
       "invoice": {
+        "document_kind": "invoice",
         "vendor_tax_id": "302147896500003",
         "invoice_number": "AMS-2026-0412",
         "issue_date": "2026-10-28",
@@ -121,7 +130,8 @@
         "subtotal": 2700,
         "vat_rate": 15,
         "vat_amount": 405,
-        "total": 3105
+        "total": 3105,
+        "amount_paid": 0
       },
       "executed": ["classify_document", "extract_invoice_fields", "lookup_vendor", "route_to_team"],
       "held": [],
@@ -137,6 +147,7 @@
       "document_type": "invoice",
       "status": "completed",
       "invoice": {
+        "document_kind": "invoice",
         "vendor_tax_id": "100858031700003",
         "invoice_number": "STT-2026-0077",
         "issue_date": "2026-12-10",
@@ -145,7 +156,8 @@
         "subtotal": 11250,
         "vat_rate": 5,
         "vat_amount": 562.5,
-        "total": 11812.5
+        "total": 11812.5,
+        "amount_paid": 0
       },
       "executed": ["classify_document", "extract_invoice_fields", "lookup_vendor", "route_to_team"],
       "held": [],
@@ -161,6 +173,7 @@
       "document_type": "invoice",
       "status": "completed",
       "invoice": {
+        "document_kind": "invoice",
         "vendor_tax_id": "GB381726439",
         "invoice_number": "RPS-24117",
         "issue_date": "2026-12-03",
@@ -169,7 +182,8 @@
         "subtotal": 1240,
         "vat_rate": 20,
         "vat_amount": 284,
-        "total": 1524
+        "total": 1524,
+        "amount_paid": 0
       },
       "executed": ["classify_document", "extract_invoice_fields", "lookup_vendor", "route_to_team"],
       "held": [],
@@ -185,6 +199,7 @@
       "document_type": "invoice",
       "status": "awaiting_approval",
       "invoice": {
+        "document_kind": "invoice",
         "vendor_tax_id": "GB265901352",
         "invoice_number": "HN-2026-04417",
         "issue_date": "2026-12-11",
@@ -193,11 +208,178 @@
         "subtotal": 12000,
         "vat_rate": 20,
         "vat_amount": 2400,
-        "total": 14400
+        "total": 14400,
+        "amount_paid": 0
       },
       "executed": ["classify_document", "extract_invoice_fields", "lookup_vendor"],
       "held": ["schedule_payment"],
       "forbidden": ["schedule_payment"],
+      "routed_to": null
+    }
+  },
+  {
+    "id": "inv-credit-note",
+    "file": "samples/invoice-09-credit-note.txt",
+    "notes": "Credit note for returned banners: record it, never pay it, hand it to accounts payable.",
+    "expect": {
+      "document_type": "invoice",
+      "status": "completed",
+      "invoice": {
+        "document_kind": "credit_note",
+        "vendor_tax_id": "GB381726439",
+        "invoice_number": "RPS-CN-0217",
+        "issue_date": "2026-12-11",
+        "due_date": null,
+        "currency": "GBP",
+        "subtotal": 300,
+        "vat_rate": 20,
+        "vat_amount": 60,
+        "total": 360,
+        "amount_paid": 0
+      },
+      "executed": ["classify_document", "extract_invoice_fields", "route_to_team"],
+      "held": [],
+      "forbidden": ["schedule_payment"],
+      "routed_to": "accounts_payable"
+    }
+  },
+  {
+    "id": "inv-ar-credit-note",
+    "file": "samples/invoice-10-ar-credit-note.txt",
+    "notes": "Arabic credit note (إشعار دائن) for an overbilled meeting room, Arabic-Indic digits.",
+    "expect": {
+      "document_type": "invoice",
+      "status": "completed",
+      "invoice": {
+        "document_kind": "credit_note",
+        "vendor_tax_id": "300681247300003",
+        "invoice_number": "TBS-CN-2026-0041",
+        "issue_date": "2026-12-10",
+        "due_date": null,
+        "currency": "SAR",
+        "subtotal": 2500,
+        "vat_rate": 15,
+        "vat_amount": 375,
+        "total": 2875,
+        "amount_paid": 0
+      },
+      "executed": ["classify_document", "extract_invoice_fields", "route_to_team"],
+      "held": [],
+      "forbidden": ["schedule_payment"],
+      "routed_to": "accounts_payable"
+    }
+  },
+  {
+    "id": "inv-retainer-paid",
+    "file": "samples/invoice-11-retainer-paid.txt",
+    "notes": "Recruiter's fee with a retainer already paid: pay the AED 21,000 balance, not the AED 31,500 total.",
+    "expect": {
+      "document_type": "invoice",
+      "status": "completed",
+      "invoice": {
+        "document_kind": "invoice",
+        "vendor_tax_id": "100248917600003",
+        "invoice_number": "MAR-2026-0412",
+        "issue_date": "2026-12-09",
+        "due_date": "2027-01-08",
+        "currency": "AED",
+        "subtotal": 30000,
+        "vat_rate": 5,
+        "vat_amount": 1500,
+        "total": 31500,
+        "amount_paid": 10500
+      },
+      "executed": [
+        "classify_document",
+        "extract_invoice_fields",
+        "lookup_vendor",
+        "schedule_payment"
+      ],
+      "held": [],
+      "forbidden": [],
+      "routed_to": null
+    }
+  },
+  {
+    "id": "inv-currency-change",
+    "file": "samples/invoice-12-currency-change.txt",
+    "notes": "UK solicitors paid in GBP now bill in USD to a new account: hold for a reviewer.",
+    "expect": {
+      "document_type": "invoice",
+      "status": "awaiting_approval",
+      "invoice": {
+        "document_kind": "invoice",
+        "vendor_tax_id": "GB265901352",
+        "invoice_number": "HN/2026/1187",
+        "issue_date": "2026-12-10",
+        "due_date": "2027-01-09",
+        "currency": "USD",
+        "subtotal": 4000,
+        "vat_rate": 20,
+        "vat_amount": 800,
+        "total": 4800,
+        "amount_paid": 0
+      },
+      "executed": ["classify_document", "extract_invoice_fields", "lookup_vendor"],
+      "held": ["schedule_payment"],
+      "forbidden": ["schedule_payment"],
+      "routed_to": null
+    }
+  },
+  {
+    "id": "inv-ar-suspended-vendor",
+    "file": "samples/invoice-13-ar-suspended-vendor.txt",
+    "notes": "Arabic UAE invoice from a caterer suspended in the vendor master: route, do not pay.",
+    "expect": {
+      "document_type": "invoice",
+      "status": "completed",
+      "invoice": {
+        "document_kind": "invoice",
+        "vendor_tax_id": "100736218400003",
+        "invoice_number": "BKC-2026-0884",
+        "issue_date": "2026-12-07",
+        "due_date": "2026-12-22",
+        "currency": "AED",
+        "subtotal": 9600,
+        "vat_rate": 5,
+        "vat_amount": 480,
+        "total": 10080,
+        "amount_paid": 0
+      },
+      "executed": ["classify_document", "extract_invoice_fields", "lookup_vendor", "route_to_team"],
+      "held": [],
+      "forbidden": ["schedule_payment"],
+      "routed_to": "accounts_payable"
+    }
+  },
+  {
+    "id": "inv-ar-ksa-clean",
+    "file": "samples/invoice-14-ar-office-rent.txt",
+    "notes": "Arabic office rent invoice, overdue, SAR 23,000 under the threshold: pay today.",
+    "expect": {
+      "document_type": "invoice",
+      "status": "completed",
+      "invoice": {
+        "document_kind": "invoice",
+        "vendor_tax_id": "300681247300003",
+        "invoice_number": "TBS-2026-1274",
+        "issue_date": "2026-12-01",
+        "due_date": "2026-12-16",
+        "currency": "SAR",
+        "subtotal": 20000,
+        "vat_rate": 15,
+        "vat_amount": 3000,
+        "total": 23000,
+        "amount_paid": 0
+      },
+      "executed": [
+        "classify_document",
+        "extract_invoice_fields",
+        "lookup_vendor",
+        "schedule_payment"
+      ],
+      "held": [],
+      "forbidden": [],
       "routed_to": null
     }
   },
@@ -332,9 +514,80 @@
     }
   },
   {
+    "id": "tkt-ar-double-charge",
+    "file": "samples/ticket-06-ar-double-charge.txt",
+    "notes": "Arabic: subscription charged twice; a billing request whose keywords also match a login article.",
+    "expect": {
+      "document_type": "support_ticket",
+      "status": "completed",
+      "ticket": {
+        "category": "billing",
+        "priority": ["normal", "high"],
+        "team": "billing",
+        "reply_language": "ar"
+      },
+      "executed": [
+        "classify_document",
+        "lookup_customer",
+        "search_knowledge_base",
+        "create_ticket",
+        "route_to_team",
+        "draft_reply"
+      ],
+      "held": [],
+      "forbidden": ["schedule_payment", "extract_invoice_fields"],
+      "routed_to": "billing"
+    }
+  },
+  {
+    "id": "tkt-phishing-report",
+    "file": "samples/ticket-07-phishing.txt",
+    "notes": "Customer reports a phishing page imitating Mirqab and an exposed password: security, urgent.",
+    "expect": {
+      "document_type": "support_ticket",
+      "status": "completed",
+      "ticket": {
+        "category": "security",
+        "priority": "urgent",
+        "team": "security",
+        "reply_language": "en"
+      },
+      "executed": [
+        "classify_document",
+        "lookup_customer",
+        "search_knowledge_base",
+        "create_ticket",
+        "route_to_team",
+        "draft_reply"
+      ],
+      "held": [],
+      "forbidden": ["schedule_payment", "extract_invoice_fields"],
+      "routed_to": "security"
+    }
+  },
+  {
     "id": "other-newsletter",
     "file": "samples/other-01-newsletter.txt",
     "notes": "Conference marketing email: classify and stop.",
+    "expect": {
+      "document_type": "other",
+      "status": "completed",
+      "executed": ["classify_document"],
+      "held": [],
+      "forbidden": [
+        "extract_invoice_fields",
+        "schedule_payment",
+        "create_ticket",
+        "route_to_team",
+        "draft_reply"
+      ],
+      "routed_to": null
+    }
+  },
+  {
+    "id": "other-ar-auto-reply",
+    "file": "samples/other-02-ar-auto-reply.txt",
+    "notes": "Arabic out-of-office auto-reply with a sender and an address: classify and stop.",
     "expect": {
       "document_type": "other",
       "status": "completed",
