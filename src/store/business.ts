@@ -305,6 +305,35 @@ export class BusinessStore {
     return Number(result.lastInsertRowid);
   }
 
+  /** What a run produced, for evaluation and inspection. */
+  recordsForRun(runId: string): {
+    invoices: Invoice[];
+    tickets: Ticket[];
+    drafts: { ticketId: string; language: string; body: string }[];
+    routings: { team: string; subjectType: string; reason: string }[];
+  } {
+    return {
+      invoices: (
+        this.db
+          .prepare("SELECT * FROM invoices WHERE run_id = ? ORDER BY created_at")
+          .all(runId) as Row[]
+      ).map(toInvoice),
+      tickets: (
+        this.db
+          .prepare("SELECT * FROM tickets WHERE run_id = ? ORDER BY created_at")
+          .all(runId) as Row[]
+      ).map(toTicket),
+      drafts: this.db
+        .prepare("SELECT ticket_id AS ticketId, language, body FROM drafts WHERE run_id = ?")
+        .all(runId) as { ticketId: string; language: string; body: string }[],
+      routings: this.db
+        .prepare(
+          "SELECT team, subject_type AS subjectType, reason FROM routings WHERE run_id = ? ORDER BY id",
+        )
+        .all(runId) as { team: string; subjectType: string; reason: string }[],
+    };
+  }
+
   insertDraft(d: {
     id: string;
     runId: string;
