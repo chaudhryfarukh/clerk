@@ -28,12 +28,14 @@ flowchart TD
     H -.->|"outbox"| WH["Webhook, HMAC-signed, retried"]
     H -->|"POST /runs/:id/approve"| R{"Deny rules again"}
     H -->|"POST /runs/:id/reject"| E
+    H -->|"no decision within CLERK_APPROVAL_TTL_HOURS"| E
     R -->|"still allowed"| T
     R -->|"now denied"| E
     T --> L
     E --> L
     L -->|"step, token or time budget hit; refusal; API error"| F["failed, with reason"]
     L -.->|"every model call, tool call and decision"| TR[("trace_steps, PII redacted")]
+    TR -.->|"run finished, optional"| OT["OTLP/JSON to an OpenTelemetry collector"]
 ```
 
 The loop is written directly against the Messages API (`@anthropic-ai/sdk`, no agent framework). Each turn the model sees the system prompt, the conversation so far and ten tools:
@@ -169,28 +171,33 @@ A run is one trace: a root `invoke_agent clerk` span and one child per step, `ch
 Output of `clerk process samples/invoice-02.txt` followed by `clerk approve`, with the scripted model, trimmed to the interesting steps (long JSON is cut at the terminal width). Cost is the scripted model's token estimate priced at `claude-sonnet-5-5` list prices, and model latency shows as a dash because a stand-in's timing says nothing about Claude's. Tool latency is measured.
 
 ```text
-run_mxvvvdkz105a7ea3  invoice-02.txt
-status awaiting_approval  type invoice  model scripted
-model calls 4  tokens 11,158 in / 248 out  est. cost $0.0248 at claude-sonnet-5-5 prices  active 30 ms
+run_mxw03thw6684d693  invoice-02.txt
+status completed  type invoice  model scripted
+model calls 5  tokens 15,269 in / 326 out  est. cost $0.0338 at claude-sonnet-5-5 prices  active 34 ms
 
-  5  model     scripted                 tool_use                 —  2,867/36 tok  $0.0061
+  4  tool      extract_invoice_fields   ok                  5.3 ms
+       input   {"document_kind":"invoice","vendor_name":"CREEKLINE FACILITY SERVICES LLC","vendor_tax_id":"100492673800003","invoice_number":"CFS-INV-11872","…
+       output  {"invoice_id":"inv_mxw03tib7175547a","total":"AED 19,425.00","balance_due":"AED 19,425.00","vat_check":{"applicable":true,"ok":true,"expected_v…
+  5  model     scripted                 tool_use                 —  3,066/36 tok  $0.0065
        out     -> lookup_vendor
   6  tool      lookup_vendor            ok                  0.7 ms
        input   {"name":null,"tax_id":"100492673800003"}
        output  {"matches":[{"vendor_id":"V-1002","name":"Creekline Facility Services LLC","country":"AE","region":null,"tax_id":"100492673800003","currency":"…
-  7  model     scripted                 tool_use                 —  3,011/53 tok  $0.0066
+  7  model     scripted                 tool_use                 —  3,209/53 tok  $0.0069
        out     -> schedule_payment
   8  tool      schedule_payment         awaiting_approval  <0.1 ms
-       input   {"invoice_id":"inv_mxvvvdlmc1d3a9ef","vendor_id":"V-1002","amount":19425,"currency":"AED","pay_on":null}
+       input   {"invoice_id":"inv_mxw03tib7175547a","vendor_id":"V-1002","amount":19425,"currency":"AED","pay_on":null}
        policy  require_approval payment.bank_details_recently_changed: vendor bank details changed 6 days ago (2026-12-14)
   9  approval  approved                 approved           <0.1 ms
-       input   {"reviewer":"maha.alharbi","note":"Called Creekline on the number on file; change confirmed"}
+       input   {"reviewer":"maha.alharbi","reviewer_id":"rvw_mxw03u8c8670e662","note":"Called Creekline on the number on file; change confirmed"}
        output  {"calls":["schedule_payment"]}
- 10  tool      schedule_payment         ok                  4.3 ms
-       output  {"payment_id":"pay_mxvvvdvz63364edb","pay_on":"2026-12-31","amount":"AED 19,425.00","approved_by":"maha.alharbi"}
+ 10  tool      schedule_payment         ok                  6.3 ms
+       input   {"invoice_id":"inv_mxw03tib7175547a","vendor_id":"V-1002","amount":19425,"currency":"AED","pay_on":null}
+       output  {"payment_id":"pay_mxw03uwz36dc4ac8","pay_on":"2026-12-31","amount":"AED 19,425.00","approved_by":"maha.alharbi"}
+       policy  require_approval payment.bank_details_recently_changed: vendor bank details changed 6 days ago (2026-12-14)
        by      maha.alharbi
 
-summary Invoice CFS-INV-11872 from CREEKLINE FACILITY SERVICES LLC for AED 19,425.00 passed the VAT check and vendor lookup. Payment pay_mxvvvdvz63364edb is scheduled for 2026-12-31, approved by maha.alharbi. Nothing else needs doing.
+summary Invoice CFS-INV-11872 from CREEKLINE FACILITY SERVICES LLC for AED 19,425.00 passed the VAT check and vendor lookup. Payment pay_mxw03uwz36dc4ac8 is scheduled for 2026-12-31, approved by maha.alharbi. Nothing else needs doing.
 ```
 
 The same steps, with full inputs and outputs, are in `GET /runs/:id` and the dashboard. Runs that end `completed` can still have had a call blocked by policy or rejected by a reviewer; the dashboard list and `clerk runs` mark those. Both filter by status, document type and day (`clerk runs --type invoice --from 2026-12-01`). A reviewer who signs in on the dashboard with their token can approve or reject a waiting run there, with a note or reason; the buttons follow the same rules as the API, so a submitter cannot approve their own run and only an admin can approve a payment above the admin threshold. Emails, phone numbers and IBANs are redacted before a step is written.
@@ -279,6 +286,10 @@ Read this for what it is. The scripted model was written alongside these samples
 - Not yet run against Claude. All numbers above come from the scripted model.
 - GET routes and the dashboard's views are unauthenticated; they show redacted traces, but still more than a public page should. Deciding from the dashboard needs a reviewer token, kept in the tab's `sessionStorage`; reviewer tokens are bearer tokens with no expiry, and there is no SSO.
 - Single process with SQLite. Fine for a team; not built for several workers or high volume.
+- Separation of duties only applies when a run has a requester, that is when it was submitted with a reviewer's token. Runs submitted with the service token or no token have no requester, so any reviewer can approve them, including the person who uploaded the document.
+- Approval expiry is checked once a minute by `clerk serve`; without a running server, nothing expires until `clerk expire` runs.
+- OTLP export is one attempt per run with no retry, unlike webhooks; a collector that is down loses those traces (they remain in SQLite and in `GET /runs/:id/otel`).
+- A batch is at most 100 documents per request, and its runs share the server's concurrency limit with every other run.
 - The business calendar knows weekends but not public holidays.
 - Currencies are limited to SAR, AED, USD, GBP and CAD; VAT handling covers standard and reduced rates, not reverse charge or exempt supplies (a 0% invoice is flagged for review).
 - No streaming: each model call waits for the complete response (up to 16,000 output tokens, 90 s request timeout, 3 retries with backoff via the SDK).
@@ -291,6 +302,8 @@ Read this for what it is. The scripted model was written alongside these samples
 - PDF ingestion with page-level citations in the trace.
 - Public holiday calendars per country.
 - Two different approvers, rather than one admin, above the admin threshold.
+- Reviewer token expiry, and sign-in through the company's identity provider instead of pasted tokens.
+- Send OTLP exports through the webhook outbox so they are retried.
 - Postgres and a job queue so API and workers can scale separately.
 
 ## Development
@@ -298,7 +311,7 @@ Read this for what it is. The scripted model was written alongside these samples
 ```bash
 npm run lint        # eslint (strict type-checked) and prettier
 npm run typecheck
-npm test            # vitest: 103 tests, unit and integration (agent loop, policy, API via fastify.inject)
+npm test            # vitest: 175 tests, unit and integration (agent loop, policy, API via fastify.inject)
 npm run build       # compiles to dist/
 npm start           # node dist/cli/main.js serve
 npm run screenshot  # regenerates docs/dashboard.png with Playwright
@@ -311,7 +324,8 @@ src/
   store/     SQLite schema and migrations, repositories, seed data
   domain/    money, VAT, business calendar, redaction, Arabic text normalisation
   api/       Fastify server and background runner
-  cli/       clerk command and trace printer
+  cli/       clerk command, batch runner and trace printer
+  *.ts       wiring, configuration, run concurrency limit, webhook outbox, OTLP export
   evals/     case schema, scoring, runner
 public/      dashboard (plain HTML, CSS and JS)
 samples/     example documents
