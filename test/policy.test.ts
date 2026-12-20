@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { evaluate, type PolicyContext } from "../src/agent/policy.js";
+import { approverFor, evaluate, type PolicyContext } from "../src/agent/policy.js";
 import { BusinessStore, type Invoice } from "../src/store/business.js";
 import { openDb } from "../src/store/db.js";
 import { seedIfEmpty } from "../src/store/seed.js";
@@ -116,6 +116,27 @@ describe("payment policy", () => {
     const d = pay(above);
     expect(d.effect).toBe("require_approval");
     expect(d.hits[0]?.reason).toBe("SAR 50,000.01 is above the SAR 50,000.00 approval threshold");
+  });
+
+  it("needs an admin above ten times the threshold", () => {
+    const at = pay(invoice({ subtotalMinor: 43478261, vatMinor: 6521739, totalMinor: 50000000 }));
+    expect(rules(at)).toEqual(["payment.amount_threshold"]);
+    expect(approverFor([at])).toBe("reviewer");
+
+    const above = pay(
+      invoice({
+        invoiceNumber: "X-3",
+        subtotalMinor: 43478262,
+        vatMinor: 6521739,
+        totalMinor: 50000001,
+      }),
+    );
+    expect(rules(above)).toEqual(["payment.amount_threshold", "payment.admin_threshold"]);
+    expect(above.hits[1]).toMatchObject({
+      approver: "admin",
+      reason: "SAR 500,000.01 is above SAR 500,000.00, which needs an admin's approval",
+    });
+    expect(approverFor([at, above])).toBe("admin");
   });
 
   it("holds payments to vendors whose bank details changed in the last 30 days", () => {

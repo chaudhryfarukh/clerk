@@ -3,7 +3,16 @@ import { buildServer, type Server } from "../src/api/server.js";
 import type { Message, ModelClient } from "../src/model/client.js";
 import { ScriptedModel } from "../src/model/scripted.js";
 import type { Run } from "../src/store/runs.js";
-import { sample, testClerk } from "./helpers.js";
+import {
+  done,
+  message,
+  MURABBA_INVOICE,
+  ReplayModel,
+  resultOf,
+  sample,
+  testClerk,
+  toolUse,
+} from "./helpers.js";
 
 let server: Server | undefined;
 
@@ -357,6 +366,52 @@ describe("separation of duties", () => {
     });
     expect(approved.statusCode).toBe(202);
     await runner.settled(run.id);
+  });
+});
+
+describe("admin-only holds", () => {
+  it("needs an admin to approve a payment far above the threshold", async () => {
+    const large = { ...MURABBA_INVOICE, subtotal: 600_000, vat_amount: 90_000, total: 690_000 };
+    const model = new ReplayModel([
+      message([toolUse("extract_invoice_fields", large)], "tool_use"),
+      (req) =>
+        message(
+          [
+            toolUse("schedule_payment", {
+              invoice_id: resultOf(req).invoice_id,
+              vendor_id: "V-1001",
+              amount: 690_000,
+              currency: "SAR",
+              pay_on: null,
+            }),
+          ],
+          "tool_use",
+        ),
+      done(),
+    ]);
+    const { app, runner, clerk } = start({ model });
+    const maha = clerk.reviewers.create("maha.alharbi", "reviewer").token;
+    const omar = clerk.reviewers.create("omar.khalil", "admin").token;
+    const res = await app.inject({ method: "POST", url: "/runs", payload: { text: "invoice" } });
+    const { run } = res.json<{ run: Run }>();
+    await runner.settled(run.id);
+
+    const reviewer = await app.inject({
+      method: "POST",
+      url: `/runs/${run.id}/approve`,
+      headers: { authorization: `Bearer ${maha}` },
+    });
+    expect(reviewer.statusCode).toBe(403);
+    expect(reviewer.json<{ error: string }>().error).toMatch(/only an admin can approve/);
+
+    const admin = await app.inject({
+      method: "POST",
+      url: `/runs/${run.id}/approve`,
+      headers: { authorization: `Bearer ${omar}` },
+    });
+    expect(admin.statusCode).toBe(202);
+    await runner.settled(run.id);
+    expect(clerk.business.findPayment("V-1001", "AMS-2026-0587")?.approvedBy).toBe("omar.khalil");
   });
 });
 

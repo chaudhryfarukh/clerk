@@ -13,7 +13,7 @@ import {
 import { totalTokens, usageOf } from "../model/pricing.js";
 import type { BusinessStore } from "../store/business.js";
 import type { Run, RunStore } from "../store/runs.js";
-import { evaluate, type Decision } from "./policy.js";
+import { approverFor, evaluate, type Decision } from "./policy.js";
 import { firstMessage, SYSTEM_PROMPT } from "./prompt.js";
 import {
   findTool,
@@ -114,6 +114,12 @@ export class Agent {
 
   today(): string {
     return localDate(this.now(), this.deps.timeZone);
+  }
+
+  /** The role needed to approve what a paused run is waiting on. */
+  approverFor(runId: string): "reviewer" | "admin" {
+    const state = this.deps.runs.loadState(runId) as RunState;
+    return approverFor(state.pending?.waiting.map((w) => w.decision) ?? []);
   }
 
   /**

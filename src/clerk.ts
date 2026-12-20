@@ -33,7 +33,8 @@ export interface Clerk {
   };
   /**
    * Claims a paused run for a reviewer's decision. Throws if it is not awaiting approval,
-   * or if the reviewer submitted the run and is trying to approve it.
+   * if the reviewer submitted the run and is trying to approve it, or if what it waits
+   * on needs an admin and they are not one.
    */
   claim(runId: string, decision?: { reviewer: Reviewer; approved: boolean }): void;
   /** Claims a failed run whose checkpoint was kept. Continue it with `agent.run`. */
@@ -110,6 +111,14 @@ export function createClerk(
         throw new ForbiddenError(
           `${decision.reviewer.name} submitted run ${runId} and cannot approve it`,
         );
+      }
+      if (
+        decision?.approved &&
+        run.status === "awaiting_approval" &&
+        decision.reviewer.role !== "admin" &&
+        agent.approverFor(runId) === "admin"
+      ) {
+        throw new ForbiddenError(`run ${runId} is waiting on a call only an admin can approve`);
       }
       if (!runs.claimForResume(runId)) {
         throw new ConflictError(

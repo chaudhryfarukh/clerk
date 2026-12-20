@@ -13,6 +13,8 @@ export interface RuleHit {
   rule: string;
   effect: "deny" | "require_approval";
   reason: string;
+  /** Set on holds that only an admin may approve. */
+  approver?: "admin";
 }
 
 export interface Decision {
@@ -42,11 +44,21 @@ export const APPROVAL_THRESHOLDS: Record<Currency, number> = {
   CAD: 1_800_000,
 };
 
+// Ten times the line above. A reviewer can still reject these; only an admin can approve.
+export const ADMIN_APPROVAL_THRESHOLDS: Record<Currency, number> = {
+  SAR: 50_000_000,
+  AED: 50_000_000,
+  USD: 13_000_000,
+  GBP: 10_000_000,
+  CAD: 18_000_000,
+};
+
 // Business email compromise usually starts with "please note our new bank details".
 export const BANK_CHANGE_HOLD_DAYS = 30;
 
 const deny = (reason: string) => ({ effect: "deny" as const, reason });
 const hold = (reason: string) => ({ effect: "require_approval" as const, reason });
+const adminHold = (reason: string) => ({ ...hold(reason), approver: "admin" as const });
 
 function paymentRule(
   id: string,
@@ -132,6 +144,20 @@ export const RULES: Rule[] = [
         )
       : null;
   }),
+  paymentRule("payment.admin_threshold", (input) => {
+    let amount: number;
+    try {
+      amount = toMinor(input.amount);
+    } catch {
+      return null;
+    }
+    const limit = ADMIN_APPROVAL_THRESHOLDS[input.currency];
+    return amount > limit
+      ? adminHold(
+          `${formatMoney(amount, input.currency)} is above ${formatMoney(limit, input.currency)}, which needs an admin's approval`,
+        )
+      : null;
+  }),
   paymentRule("payment.bank_details_recently_changed", (input, { business, today }) => {
     const changed = business.getVendor(input.vendor_id)?.bankDetailsChangedAt;
     if (!changed) return null;
@@ -146,6 +172,11 @@ export const RULES: Rule[] = [
     check: () => hold("the agent asked for a human decision"),
   },
 ];
+
+/** The role an approver needs for every hold in these decisions. */
+export function approverFor(decisions: Decision[]): "reviewer" | "admin" {
+  return decisions.some((d) => d.hits.some((h) => h.approver === "admin")) ? "admin" : "reviewer";
+}
 
 export function evaluate(tool: string, input: unknown, ctx: PolicyContext): Decision {
   const hits: RuleHit[] = [];

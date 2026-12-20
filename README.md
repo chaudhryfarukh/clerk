@@ -57,6 +57,7 @@ Before any tool runs, the policy gate evaluates it. Rules are plain functions ov
 | `payment.vat_check_passed`                    | deny             | the stored invoice failed the VAT check                                                   |
 | `payment.invoice_exists`, `*_matches_invoice` | deny             | the invoice was never extracted, or the call disagrees with it (vendor, amount, currency) |
 | `payment.amount_threshold`                    | require approval | total above SAR 50,000, AED 50,000, USD 13,000, GBP 10,000 or CAD 18,000                  |
+| `payment.admin_threshold`                     | admin approval   | total above ten times the threshold (SAR 500,000 and so on); a reviewer can only reject   |
 | `payment.bank_details_recently_changed`       | require approval | the vendor's bank details changed in the last 30 days                                     |
 | `escalation.requested`                        | require approval | the model called `request_human_approval`                                                 |
 
@@ -226,7 +227,7 @@ Read this for what it is. The scripted model was written alongside these samples
 - Run the eval set against Claude and publish the results with cost and latency.
 - PDF ingestion with page-level citations in the trace.
 - Public holiday calendars per country.
-- Reviewer authentication and a second approver above a higher threshold.
+- Two different approvers, rather than one admin, above the admin threshold.
 - Postgres and a job queue so API and workers can scale separately.
 
 ## Development
