@@ -283,6 +283,83 @@ describe("approvals", () => {
   });
 });
 
+describe("separation of duties", () => {
+  it("records who submitted a run and stops them approving it", async () => {
+    const { app, runner, clerk } = start();
+    const maha = clerk.reviewers.create("maha.alharbi", "reviewer").token;
+    const omar = clerk.reviewers.create("omar.khalil", "admin").token;
+    const as = (token: string) => ({ authorization: `Bearer ${token}` });
+
+    const submit = async (name: string) => {
+      const res = await app.inject({
+        method: "POST",
+        url: "/runs",
+        headers: as(maha),
+        payload: { text: sample(name) },
+      });
+      const { run } = res.json<{ run: Run }>();
+      await runner.settled(run.id);
+      return run;
+    };
+
+    const run = await submit("invoice-02.txt");
+    expect(run.requester).toEqual({
+      id: clerk.reviewers.byName("maha.alharbi")?.id,
+      name: "maha.alharbi",
+    });
+    const own = await app.inject({
+      method: "POST",
+      url: `/runs/${run.id}/approve`,
+      headers: as(maha),
+    });
+    expect(own.statusCode).toBe(403);
+    expect(own.json<{ error: string }>().error).toMatch(/submitted run .* and cannot approve it/);
+    expect(clerk.runs.mustGet(run.id).status).toBe("awaiting_approval");
+
+    // Being an admin does not lift the rule; a different person does.
+    const other = await app.inject({
+      method: "POST",
+      url: `/runs/${run.id}/approve`,
+      headers: as(omar),
+    });
+    expect(other.statusCode).toBe(202);
+    await runner.settled(run.id);
+    expect(clerk.business.findPayment("V-1002", "CFS-INV-11872")?.approvedBy).toBe("omar.khalil");
+
+    // Withdrawing your own submission is allowed.
+    const second = await submit("invoice-04-ar.txt");
+    expect(clerk.runs.mustGet(second.id).status).toBe("awaiting_approval");
+    const withdrawn = await app.inject({
+      method: "POST",
+      url: `/runs/${second.id}/reject`,
+      headers: as(maha),
+      payload: { reason: "sent the wrong file" },
+    });
+    expect(withdrawn.statusCode).toBe(202);
+    await runner.settled(second.id);
+  });
+
+  it("lets anyone approve a run that came in without a reviewer", async () => {
+    const { app, runner, clerk } = start();
+    const maha = clerk.reviewers.create("maha.alharbi", "reviewer").token;
+    const res = await app.inject({
+      method: "POST",
+      url: "/runs",
+      payload: { text: sample("invoice-02.txt") },
+    });
+    const { run } = res.json<{ run: Run }>();
+    expect(run.requester).toBeNull();
+    await runner.settled(run.id);
+    const approved = await app.inject({
+      method: "POST",
+      url: `/runs/${run.id}/approve`,
+      headers: { authorization: `Bearer ${maha}` },
+    });
+    expect(approved.statusCode).toBe(202);
+    await runner.settled(run.id);
+  });
+});
+
 describe("reviewer management", () => {
   it("lets admins create, list and disable reviewers, and no one else", async () => {
     const { app, clerk } = start();

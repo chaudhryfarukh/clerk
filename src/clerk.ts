@@ -1,14 +1,14 @@
 import { Agent, initialState } from "./agent/loop.js";
 import type { Approval } from "./agent/tools.js";
 import type { Config } from "./config.js";
-import { ConflictError, NotFoundError } from "./errors.js";
+import { ConflictError, ForbiddenError, NotFoundError } from "./errors.js";
 import { createLogger, type Logger } from "./log.js";
 import { AnthropicModel } from "./model/anthropic.js";
 import type { ModelClient } from "./model/client.js";
 import { ScriptedModel } from "./model/scripted.js";
 import { BusinessStore, newId } from "./store/business.js";
 import { openDb, type Db } from "./store/db.js";
-import { ReviewerStore } from "./store/reviewers.js";
+import { ReviewerStore, type Reviewer } from "./store/reviewers.js";
 import { RunStore, sha256, type Run } from "./store/runs.js";
 import { seedIfEmpty } from "./store/seed.js";
 
@@ -22,12 +22,20 @@ export interface Clerk {
   model: ModelClient;
   agent: Agent;
   /** Records a new run, or returns the existing one for a repeated idempotency key. */
-  submit(params: { document: string; sourceName: string | null; idempotencyKey: string | null }): {
+  submit(params: {
+    document: string;
+    sourceName: string | null;
+    idempotencyKey: string | null;
+    requestedBy?: Reviewer | null;
+  }): {
     run: Run;
     created: boolean;
   };
-  /** Claims a paused run for a reviewer's decision. Throws if it is not awaiting approval. */
-  claim(runId: string): void;
+  /**
+   * Claims a paused run for a reviewer's decision. Throws if it is not awaiting approval,
+   * or if the reviewer submitted the run and is trying to approve it.
+   */
+  claim(runId: string, decision?: { reviewer: Reviewer; approved: boolean }): void;
   /** Claims a failed run whose checkpoint was kept. Continue it with `agent.run`. */
   claimRetry(runId: string): void;
   close(): void;
@@ -70,7 +78,7 @@ export function createClerk(
     reviewers,
     model,
     agent,
-    submit({ document, sourceName, idempotencyKey }) {
+    submit({ document, sourceName, idempotencyKey, requestedBy }) {
       if (idempotencyKey) {
         const existing = runs.findByIdempotencyKey(idempotencyKey);
         if (existing) {
@@ -87,14 +95,22 @@ export function createClerk(
         idempotencyKey,
         model: model.model,
         standInFor: model.standInFor ?? null,
+        requestedBy: requestedBy?.id ?? null,
         state: initialState(document, sourceName, agent.today()),
       });
-      log.info({ runId: run.id, sourceName }, "run created");
+      log.info({ runId: run.id, sourceName, requestedBy: requestedBy?.name }, "run created");
       return { run, created: true };
     },
-    claim(runId) {
+    claim(runId, decision) {
       const run = runs.get(runId);
       if (!run) throw new NotFoundError(`run ${runId} not found`);
+      // Separation of duties: whoever put a document in cannot also let its money out.
+      // Rejecting your own run stays allowed; it is how a submitter withdraws a mistake.
+      if (decision?.approved && run.requester?.id === decision.reviewer.id) {
+        throw new ForbiddenError(
+          `${decision.reviewer.name} submitted run ${runId} and cannot approve it`,
+        );
+      }
       if (!runs.claimForResume(runId)) {
         throw new ConflictError(
           `run ${runId} is ${runs.mustGet(runId).status}, not awaiting_approval`,

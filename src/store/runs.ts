@@ -27,6 +27,8 @@ export interface Run {
   activeMs: number;
   /** Failed, but with a saved conversation that `retry` can continue from. */
   retryable: boolean;
+  /** The reviewer who submitted the document, when it came in with a reviewer token. */
+  requester: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -105,6 +107,10 @@ function toRun(r: Row): Run {
     costUsd: r.cost_usd as number,
     activeMs: r.active_ms as number,
     retryable: r.status === "failed" && r.state !== null,
+    requester:
+      r.requested_by === null
+        ? null
+        : { id: r.requested_by as string, name: r.requester_name as string },
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
   };
@@ -135,6 +141,9 @@ export function sha256(text: string): string {
 
 const PREVIEW_CHARS = 4000;
 
+const SELECT_RUNS = `SELECT r.*, rv.name AS requester_name
+  FROM runs r LEFT JOIN reviewers rv ON rv.id = r.requested_by`;
+
 /**
  * Runs and their traces. Everything written to trace columns is redacted. The `state`
  * column is the exception: it holds the raw conversation, checkpointed after every model
@@ -151,14 +160,15 @@ export class RunStore {
     idempotencyKey: string | null;
     model: string;
     standInFor: string | null;
+    requestedBy?: string | null;
     state: unknown;
   }): Run {
     const now = new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO runs (id, status, source_name, document_sha256, document_preview, idempotency_key,
-           model, stand_in_for, state, created_at, updated_at)
-         VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           model, stand_in_for, requested_by, state, created_at, updated_at)
+         VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         params.id,
@@ -168,6 +178,7 @@ export class RunStore {
         params.idempotencyKey,
         params.model,
         params.standInFor,
+        params.requestedBy ?? null,
         JSON.stringify(params.state),
         now,
         now,
@@ -176,7 +187,7 @@ export class RunStore {
   }
 
   get(id: string): Run | undefined {
-    const row = this.db.prepare("SELECT * FROM runs WHERE id = ?").get(id) as Row | undefined;
+    const row = this.db.prepare(`${SELECT_RUNS} WHERE r.id = ?`).get(id) as Row | undefined;
     return row && toRun(row);
   }
 
@@ -187,7 +198,7 @@ export class RunStore {
   }
 
   findByIdempotencyKey(key: string): Run | undefined {
-    const row = this.db.prepare("SELECT * FROM runs WHERE idempotency_key = ?").get(key) as
+    const row = this.db.prepare(`${SELECT_RUNS} WHERE r.idempotency_key = ?`).get(key) as
       Row | undefined;
     return row && toRun(row);
   }
@@ -196,7 +207,7 @@ export class RunStore {
   list(params: { limit: number; status?: RunStatus | undefined }): RunListItem[] {
     const rows = this.db
       .prepare(
-        `SELECT r.*,
+        `SELECT r.*, rv.name AS requester_name,
            (SELECT count(*) FROM trace_steps s
              WHERE s.run_id = r.id AND s.kind = 'tool' AND s.status = 'blocked') AS blocked_calls,
            (SELECT count(*) FROM trace_steps s
@@ -204,7 +215,7 @@ export class RunStore {
                AND json_extract(s.policy, '$.approval.approved') = 1) AS approved_calls,
            (SELECT count(*) FROM trace_steps s
              WHERE s.run_id = r.id AND s.kind = 'tool' AND s.status = 'rejected') AS rejected_calls
-         FROM runs r
+         FROM runs r LEFT JOIN reviewers rv ON rv.id = r.requested_by
          WHERE @status IS NULL OR r.status = @status
          ORDER BY r.created_at DESC, r.id DESC
          LIMIT @limit`,

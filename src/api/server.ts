@@ -5,7 +5,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Clerk } from "../clerk.js";
-import { ConflictError, InvalidInputError, NotFoundError } from "../errors.js";
+import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "../errors.js";
 import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
 import { Runner } from "./runner.js";
 
@@ -113,6 +113,7 @@ export function buildServer(clerk: Clerk) {
     if (error instanceof InvalidInputError) {
       return reply.status(400).send({ error: error.message });
     }
+    if (error instanceof ForbiddenError) return reply.status(403).send({ error: error.message });
     if (error.statusCode && error.statusCode < 500) {
       return reply.status(error.statusCode).send({ error: error.message });
     }
@@ -147,7 +148,9 @@ export function buildServer(clerk: Clerk) {
     const rawKey = request.headers["idempotency-key"];
     const idempotencyKey = rawKey === undefined ? null : parse(IdempotencyKey, rawKey);
 
-    const { run, created } = clerk.submit({ document, sourceName, idempotencyKey });
+    const given = bearer(request);
+    const requestedBy = given === undefined ? null : (clerk.reviewers.authenticate(given) ?? null);
+    const { run, created } = clerk.submit({ document, sourceName, idempotencyKey, requestedBy });
     if (created) runner.start(run.id);
     return reply
       .status(created ? 202 : 200)
@@ -169,7 +172,7 @@ export function buildServer(clerk: Clerk) {
   app.post<{ Params: { id: string } }>("/runs/:id/approve", async (request, reply) => {
     const reviewer = reviewerOf(request);
     const body = parse(ApproveBody, request.body);
-    clerk.claim(request.params.id);
+    clerk.claim(request.params.id, { reviewer, approved: true });
     runner.resume(request.params.id, {
       approved: true,
       reviewer: reviewer.name,
@@ -182,7 +185,7 @@ export function buildServer(clerk: Clerk) {
   app.post<{ Params: { id: string } }>("/runs/:id/reject", async (request, reply) => {
     const reviewer = reviewerOf(request);
     const body = parse(RejectBody, request.body);
-    clerk.claim(request.params.id);
+    clerk.claim(request.params.id, { reviewer, approved: false });
     runner.resume(request.params.id, {
       approved: false,
       reviewer: reviewer.name,
