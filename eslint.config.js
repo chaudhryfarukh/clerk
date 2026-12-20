@@ -24,7 +24,14 @@ export default tseslint.config(
     files: ["public/**/*.js"],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: {
-      globals: { document: "readonly", window: "readonly", fetch: "readonly", URLSearchParams: "readonly" },
+      globals: {
+        document: "readonly",
+        window: "readonly",
+        fetch: "readonly",
+        URLSearchParams: "readonly",
+        Node: "readonly",
+        setInterval: "readonly",
+      },
     },
   },
   {
