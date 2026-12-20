@@ -1,14 +1,17 @@
-From: Omar Al-Mansoori <omar.mansoori@example.ae>
-To: support@falak.example
+From: Omar Al-Mansoori <omar.mansoori@alquozfreight.ae>
+To: support@mirqab.app
+Cc: noc@alquozfreight.ae
 Subject: URGENT - API returning 503 for all requests
 Date: Sat, 19 Dec 2026 07:41:03 +0400
 
 Our production integration has been failing since 07:05 Dubai time. Every call to
 the shipments API returns 503 Service Unavailable, so our drivers cannot see their
-routes. Request IDs from the last failures: req_8f2c1a, req_8f2c77.
+routes. We have logged roughly 4,200 failed calls so far. Request IDs from the last
+failures: req_8f2c1a9d, req_8f2c77b0.
 
-This is affecting all of our depots. Please escalate immediately.
+Your status page still shows all systems operational. This is affecting all of our
+depots in Jebel Ali and Al Quoz. Please escalate immediately.
 
 Omar Al-Mansoori
-Head of Platform, Emirates Freight Hub
+Head of Platform, Al Quoz Freightways
 +971 50 412 7789

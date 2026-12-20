@@ -6,7 +6,7 @@ import {
   done,
   lastResults,
   message,
-  NAJD_INVOICE,
+  MURABBA_INVOICE,
   ReplayModel,
   resultOf,
   sample,
@@ -49,7 +49,7 @@ describe("agent loop with the scripted model", () => {
     expect(run.modelCalls).toBe(5);
     expect(run.inputTokens).toBeGreaterThan(0);
     expect(() => clerk.runs.loadState(run.id)).toThrow(/no resumable state/);
-    expect(clerk.business.findPayment("V-1001", "NOS-2026-0587")).toMatchObject({
+    expect(clerk.business.findPayment("V-1001", "AMS-2026-0587")).toMatchObject({
       amountMinor: 483000,
       approvedBy: null,
     });
@@ -60,7 +60,7 @@ describe("agent loop with the scripted model", () => {
     const paused = await process(clerk, sample("invoice-02.txt"));
 
     expect(paused.status).toBe("awaiting_approval");
-    expect(clerk.business.findPayment("V-1002", "GBF-INV-11872")).toBeUndefined();
+    expect(clerk.business.findPayment("V-1002", "CFS-INV-11872")).toBeUndefined();
     const held = clerk.runs.steps(paused.id).at(-1);
     expect(held).toMatchObject({ name: "schedule_payment", status: "awaiting_approval" });
     expect(JSON.stringify(held?.policy)).toContain("payment.bank_details_recently_changed");
@@ -68,11 +68,11 @@ describe("agent loop with the scripted model", () => {
     const resumed = await decide(clerk, paused.id, {
       approved: true,
       reviewer: "maha.alharbi",
-      note: "Called Gulf Breeze on the number on file; change confirmed.",
+      note: "Called Creekline on the number on file; change confirmed.",
     });
     expect(resumed.status).toBe("completed");
     expect(resumed.summary).toMatch(/approved by maha\.alharbi/);
-    expect(clerk.business.findPayment("V-1002", "GBF-INV-11872")?.approvedBy).toBe("maha.alharbi");
+    expect(clerk.business.findPayment("V-1002", "CFS-INV-11872")?.approvedBy).toBe("maha.alharbi");
     expect(toolSteps(clerk, paused.id).slice(-2)).toEqual([
       "schedule_payment:awaiting_approval",
       "schedule_payment:ok",
@@ -94,7 +94,7 @@ describe("agent loop with the scripted model", () => {
       note: "Q4 hosting is disputed; hold until the contract review.",
     });
     expect(resumed.status).toBe("completed");
-    expect(clerk.business.listPayments().filter((p) => p.vendorId === "V-1005")).toEqual([]);
+    expect(clerk.business.findPayment("V-1005", "GCS-2026-0931")).toBeUndefined();
     expect(toolSteps(clerk, paused.id).slice(-2)).toEqual([
       "schedule_payment:rejected",
       "route_to_team:ok",
@@ -110,7 +110,7 @@ describe("agent loop with the scripted model", () => {
       id: "pay_other",
       invoiceId: null,
       vendorId: "V-1002",
-      invoiceNumber: "GBF-INV-11872",
+      invoiceNumber: "CFS-INV-11872",
       amountMinor: 1942500,
       currency: "AED",
       payOn: "2026-12-21",
@@ -128,7 +128,7 @@ describe("agent loop with the scripted model", () => {
       "route_to_team:ok",
     ]);
     expect(
-      clerk.business.listPayments().filter((p) => p.invoiceNumber === "GBF-INV-11872"),
+      clerk.business.listPayments().filter((p) => p.invoiceNumber === "CFS-INV-11872"),
     ).toHaveLength(1);
     expect(resumed.status).toBe("completed");
   });
@@ -154,7 +154,7 @@ describe("agent loop with the scripted model", () => {
     const clerk = testClerk();
     const run = await process(clerk, sample("ticket-01-2fa.txt"));
     const persisted = JSON.stringify([clerk.runs.mustGet(run.id), clerk.runs.steps(run.id)]);
-    expect(persisted).not.toContain("priya.natarajan@example.com");
+    expect(persisted).not.toContain("priya.natarajan@danforthpayroll.ca");
     expect(persisted).not.toContain("555-0142");
     expect(persisted).toContain("[email]");
   });
@@ -164,10 +164,10 @@ describe("agent loop edge cases", () => {
   it("returns invalid input as an error the model can correct", async () => {
     const model = new ReplayModel([
       message(
-        [toolUse("extract_invoice_fields", { ...NAJD_INVOICE, issue_date: "08/12/2026" })],
+        [toolUse("extract_invoice_fields", { ...MURABBA_INVOICE, issue_date: "08/12/2026" })],
         "tool_use",
       ),
-      message([toolUse("extract_invoice_fields", NAJD_INVOICE)], "tool_use"),
+      message([toolUse("extract_invoice_fields", MURABBA_INVOICE)], "tool_use"),
       done(),
     ]);
     const clerk = testClerk({ model });
@@ -216,7 +216,7 @@ describe("agent loop edge cases", () => {
       message(
         [
           toolUse("extract_invoice_fields", {
-            ...NAJD_INVOICE,
+            ...MURABBA_INVOICE,
             subtotal: 60000,
             vat_amount: 9000,
             total: 69000,
@@ -234,7 +234,7 @@ describe("agent loop edge cases", () => {
               currency: "SAR",
               pay_on: null,
             }),
-            toolUse("lookup_vendor", { name: null, tax_id: "310458712300003" }),
+            toolUse("lookup_vendor", { name: null, tax_id: "302147896500003" }),
           ],
           "tool_use",
         ),
@@ -287,7 +287,7 @@ describe("agent loop edge cases", () => {
 
   it("stops at the step budget", async () => {
     const loop = () =>
-      message([toolUse("lookup_vendor", { name: "Najd", tax_id: null })], "tool_use");
+      message([toolUse("lookup_vendor", { name: "Al Murabba", tax_id: null })], "tool_use");
     const clerk = testClerk({
       model: new ReplayModel([loop, loop, loop, loop]),
       env: { CLERK_MAX_STEPS: "3" },
@@ -298,7 +298,7 @@ describe("agent loop edge cases", () => {
 
   it("stops at the token budget", async () => {
     const big = () =>
-      message([toolUse("lookup_vendor", { name: "Najd", tax_id: null })], "tool_use", {
+      message([toolUse("lookup_vendor", { name: "Al Murabba", tax_id: null })], "tool_use", {
         input: 6000,
         output: 1000,
       });

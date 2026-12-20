@@ -1,18 +1,19 @@
-From: Priya Natarajan <priya.natarajan@example.com>
-To: support@falak.example
+From: Priya Natarajan <priya.natarajan@danforthpayroll.ca>
+To: support@mirqab.app
 Subject: Locked out - lost phone with authenticator app
 Date: Thu, 17 Dec 2026 09:12:44 -0500
 
 Hi team,
 
 I dropped my phone in Lake Ontario over the weekend (long story) and it had my
-authenticator app on it. I can't sign in to our Lakeshore Analytics workspace
-because it keeps asking for the two-factor code, and I don't have my recovery
-codes with me.
+authenticator app on it. I can't sign in to our workspace (danforth-payroll) because
+it keeps asking for the two-factor code, and my recovery codes are in a drawer at
+the office, which is closed until the 21st.
 
-Our other admin, Daniel, is on leave until January. Is there anything you can do?
-I need to run payroll reports by Friday.
+Our other admin, Daniel Kowalczyk, is on leave until January 4. Is there anything
+you can do? I need to run the year-end payroll reports by Friday.
 
 Thanks,
-Priya
-+1 (416) 555-0142
+Priya Natarajan
+Operations Lead, Danforth Payroll Services
++1 416 555 0142

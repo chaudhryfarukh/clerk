@@ -1,22 +1,26 @@
-Najd Office Supplies Co.
-King Fahd Road, Al Olaya, Riyadh 12214, Saudi Arabia
-VAT Registration No: 310458712300003
-Tel: +966 11 465 2290 | accounts@najd-office.example
+Al Murabba Office Supplies Est.
+مؤسسة المربع للمستلزمات المكتبية
+Prince Abdulaziz Ibn Musaid Street, Al Murabba, Riyadh 12613, Saudi Arabia
+VAT Registration No: 302147896500003
+CR 1010684417 | Tel +966 11 402 7735 | accounts@almurabba-supplies.sa
 
 TAX INVOICE
 
-Invoice No: NOS-2026-0587
+Invoice No: AMS-2026-0587
 Invoice Date: 2026-12-08
 Due Date: 2027-01-07
+Customer PO: PO-RUH-26-1142
 
-Bill To: Falak Software, Riyadh
+Bill To: Mirqab Software Co., 7th Floor, King Fahd Road, Al Olaya, Riyadh 12212
+Customer VAT No: 310922648100003
 
-Description                                Qty    Unit Price      Amount
-A4 copy paper, 80gsm (box of 5 reams)       40        45.00     1,800.00
-Ergonomic office chairs                       6       400.00     2,400.00
+Description                                    Qty    Unit Price       Amount
+A4 copy paper 80gsm, carton of 5 reams           40         45.00     1,800.00
+Mesh task chair with adjustable lumbar support    6        400.00     2,400.00
 
-Subtotal                                                        4,200.00
-VAT 15%                                                           630.00
-Total Due (SAR)                                                 4,830.00
+Subtotal                                                           4,200.00
+VAT 15%                                                              630.00
+Total Due (SAR)                                                    4,830.00
 
-Bank: Al Rajhi Bank, IBAN SA44 2000 0001 2345 6789 1234
+Payment within 30 days to Al Rajhi Bank, IBAN SA25 8000 0045 6191 8146 8439
+Prepared by Hessa Al-Dossary, Accounts
