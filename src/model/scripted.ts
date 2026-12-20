@@ -338,14 +338,16 @@ function estimateTokens(value: unknown): number {
 
 export class ScriptedModel implements ModelClient {
   readonly model = "scripted";
-  private turn = 0;
 
   constructor(readonly standInFor: string) {}
 
   createMessage(request: ModelRequest, signal: AbortSignal): Promise<Message> {
     signal.throwIfAborted();
     const action = nextAction(request.messages);
-    const n = ++this.turn;
+    // Ids must be unique within a run, including across processes that pick up the same
+    // run: the execution ledger is keyed by them. The position of the turn in the
+    // conversation is, and it keeps traces identical from one run to the next.
+    const n = request.messages.length;
     const content: Message["content"] =
       action.kind === "tool"
         ? [

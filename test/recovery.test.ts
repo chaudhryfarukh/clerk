@@ -144,3 +144,54 @@ describe("picking up a run after the process stopped", () => {
     expect(n).toBe(0);
   });
 });
+
+describe("tool_use ids", () => {
+  it("are unique within a run even when another process continues it", async () => {
+    const clerk = testClerk();
+    const { run } = clerk.submit({
+      document: sample("ticket-01-2fa.txt"),
+      sourceName: null,
+      idempotencyKey: null,
+    });
+    await clerk.agent.run(run.id);
+    const ids = clerk.runs
+      .steps(run.id)
+      .filter((s) => s.kind === "model")
+      .flatMap((s) => (s.output as { content: { type: string; id?: string }[] }).content)
+      .filter((b) => b.type === "tool_use")
+      .map((b) => b.id);
+    expect(ids.length).toBeGreaterThan(3);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    const again = testClerk();
+    const second = again.submit({
+      document: sample("ticket-01-2fa.txt"),
+      sourceName: null,
+      idempotencyKey: null,
+    }).run;
+    await again.agent.run(second.id);
+    const secondIds = again.runs
+      .steps(second.id)
+      .filter((s) => s.kind === "model")
+      .flatMap((s) => (s.output as { content: { type: string; id?: string }[] }).content)
+      .filter((b) => b.type === "tool_use")
+      .map((b) => b.id);
+    // Deterministic, so traces of the same document compare equal.
+    expect(secondIds).toEqual(ids);
+  });
+
+  it("refuses to replay a recorded result for a different tool", async () => {
+    const model = new ReplayModel([
+      message([toolUse("lookup_vendor", { name: "Al Murabba", tax_id: null }, "dup")], "tool_use"),
+      message(
+        [toolUse("lookup_customer", { email: "x@example.com", name: null }, "dup")],
+        "tool_use",
+      ),
+    ]);
+    const clerk = testClerk({ model });
+    const { run } = clerk.submit({ document: "doc", sourceName: null, idempotencyKey: null });
+    const failed = await clerk.agent.run(run.id);
+    expect(failed).toMatchObject({ status: "failed", failureReason: "internal_error" });
+    expect(failed.failureDetail).toMatch(/tool_use id dup was already used for lookup_vendor/);
+  });
+});
