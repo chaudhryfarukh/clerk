@@ -17,7 +17,8 @@ const ROOT = new URL("../", import.meta.url);
 const OUTPUT = new URL("docs/dashboard.png", ROOT);
 
 // Submitted oldest first; the list shows newest first. Decisions are made through the API
-// the same way a reviewer would, so the list ends up with every kind of outcome.
+// the same way a reviewer would, so the list ends up with every kind of outcome. The last
+// one is submitted by maha.alharbi and shown to omar.khalil, signed in, who can decide it.
 const SAMPLES = [
   "samples/other-01-newsletter.txt",
   "samples/ticket-04-ar-vat-number.txt",
@@ -28,10 +29,15 @@ const SAMPLES = [
   "samples/invoice-08-uk-legal.txt",
   "samples/invoice-01.txt",
   "samples/invoice-05-duplicate.txt",
+  "samples/invoice-09-credit-note.txt",
   "samples/invoice-04-ar.txt",
+  "samples/ticket-07-phishing.txt",
+  "samples/invoice-11-retainer-paid.txt",
   "samples/ticket-05-outage.txt",
   "samples/invoice-02.txt",
 ];
+const SUBMITTER: Record<string, string> = { "samples/invoice-02.txt": "maha.alharbi" };
+const VIEWER = "omar.khalil";
 
 const DECISIONS: Record<
   string,
@@ -83,7 +89,12 @@ try {
   let last = "";
   for (const file of SAMPLES) {
     const text = readFileSync(new URL(file, ROOT), "utf8");
-    const { run } = await post(`${base}/runs`, { text, source_name: file.replace("samples/", "") });
+    const submitter = SUBMITTER[file];
+    const { run } = await post(
+      `${base}/runs`,
+      { text, source_name: file.replace("samples/", "") },
+      submitter ? tokens[submitter] : undefined,
+    );
     await runner.settled(run.id);
     const decision = DECISIONS[file];
     if (decision) {
@@ -106,8 +117,12 @@ try {
       deviceScaleFactor: 2,
       colorScheme: "light",
     });
+    // The dashboard keeps the reviewer token in sessionStorage; put it there before load.
+    await page.addInitScript({
+      content: `sessionStorage.setItem("clerk.reviewerToken", ${JSON.stringify(tokens[VIEWER])});`,
+    });
     await page.goto(`${base}/#${last}`);
-    await page.locator(".timeline").waitFor();
+    await page.locator(".decision").waitFor();
     await page.screenshot({ path: OUTPUT.pathname, fullPage: false });
     console.log(`wrote ${OUTPUT.pathname}`);
   } finally {

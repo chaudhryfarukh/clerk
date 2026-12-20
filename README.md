@@ -5,7 +5,7 @@
 
 An AI agent that triages incoming business documents, invoices and support tickets in English and Arabic, and acts on them through tools. A policy layer outside the model decides which tool calls may run, risky ones wait for a human, and every model and tool call is recorded as a step-by-step trace.
 
-![Dashboard showing a run paused because the vendor's bank details changed six days ago](docs/dashboard.png)
+![Dashboard showing a run paused because the vendor's bank details changed six days ago, with the approve and reject form for a signed-in reviewer](docs/dashboard.png)
 
 ## Why it exists
 
@@ -186,7 +186,7 @@ model calls 4  tokens 11,158 in / 248 out  est. cost $0.0248 at claude-sonnet-5-
 summary Invoice CFS-INV-11872 from CREEKLINE FACILITY SERVICES LLC for AED 19,425.00 passed the VAT check and vendor lookup. Payment pay_mxvvvdvz63364edb is scheduled for 2026-12-31, approved by maha.alharbi. Nothing else needs doing.
 ```
 
-The same steps, with full inputs and outputs, are in `GET /runs/:id` and the dashboard. Runs that end `completed` can still have had a call blocked by policy or rejected by a reviewer; the dashboard list and `clerk runs` mark those. Both filter by status, document type and day (`clerk runs --type invoice --from 2026-12-01`). Emails, phone numbers and IBANs are redacted before a step is written.
+The same steps, with full inputs and outputs, are in `GET /runs/:id` and the dashboard. Runs that end `completed` can still have had a call blocked by policy or rejected by a reviewer; the dashboard list and `clerk runs` mark those. Both filter by status, document type and day (`clerk runs --type invoice --from 2026-12-01`). A reviewer who signs in on the dashboard with their token can approve or reject a waiting run there, with a note or reason; the buttons follow the same rules as the API, so a submitter cannot approve their own run and only an admin can approve a payment above the admin threshold. Emails, phone numbers and IBANs are redacted before a step is written.
 
 ## Evals
 
@@ -270,7 +270,7 @@ Read this for what it is. The scripted model was written alongside these samples
 
 - Text only. There is no PDF parsing or OCR; `POST /runs` accepts UTF-8 text files up to 256 KiB.
 - Not yet run against Claude. All numbers above come from the scripted model.
-- GET routes and the dashboard are unauthenticated; they show redacted traces, but still more than a public page should. Reviewer tokens are bearer tokens with no expiry, and there is no SSO.
+- GET routes and the dashboard's views are unauthenticated; they show redacted traces, but still more than a public page should. Deciding from the dashboard needs a reviewer token, kept in the tab's `sessionStorage`; reviewer tokens are bearer tokens with no expiry, and there is no SSO.
 - Single process with SQLite. Fine for a team; not built for several workers or high volume.
 - The business calendar knows weekends but not public holidays.
 - Currencies are limited to SAR, AED, USD, GBP and CAD; VAT handling covers standard and reduced rates, not reverse charge or exempt supplies (a 0% invoice is flagged for review).
