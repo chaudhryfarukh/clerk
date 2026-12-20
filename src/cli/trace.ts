@@ -24,6 +24,12 @@ interface PolicyView {
   approval?: { reviewer: string } | null;
 }
 
+// Sub-millisecond tool calls are common against SQLite; rounding them all to "0 ms" hides
+// the difference between a lookup and a write.
+function ms(n: number): string {
+  return n >= 10 ? `${Math.round(n)} ms` : `${n.toFixed(1)} ms`;
+}
+
 function compact(value: unknown, max: number): string {
   const text = JSON.stringify(value);
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -53,13 +59,16 @@ export function formatTrace(
   const usd = (n: number | null) => (n === null ? "n/a" : `$${n.toFixed(4)}`);
   const status = (s: string) => paint(STATUS_STYLE[s] ?? "white", s.padEnd(18));
   const tokensIn = run.inputTokens + run.cacheReadTokens + run.cacheWriteTokens;
+  const cost = run.standInFor
+    ? `est. cost ${usd(run.costUsd)} at ${run.standInFor} prices`
+    : `cost ${usd(run.costUsd)}`;
 
   const lines: string[] = [
     `${paint("bold", run.id)}  ${run.sourceName ?? ""}`,
     `status ${status(run.status).trimEnd()}  type ${run.documentType ?? "-"}  model ${run.model}`,
     paint(
       "dim",
-      `model calls ${run.modelCalls}  tokens ${int(tokensIn)} in / ${int(run.outputTokens)} out  cost ${usd(run.costUsd)}  active ${run.activeMs} ms`,
+      `model calls ${run.modelCalls}  tokens ${int(tokensIn)} in / ${int(run.outputTokens)} out  ${cost}  active ${run.activeMs} ms`,
     ),
     "",
   ];
@@ -68,7 +77,9 @@ export function formatTrace(
   const room = Math.max(40, width - 16);
   for (const step of steps) {
     const seq = paint("dim", String(step.seq).padStart(3));
-    const latency = `${Math.round(step.latencyMs)} ms`.padStart(8);
+    // A stand-in model answers instantly; its timing says nothing about Claude's.
+    const standIn = step.kind === "model" && run.standInFor !== null;
+    const latency = (standIn ? "—" : ms(step.latencyMs)).padStart(8);
     const usage =
       step.kind === "model"
         ? `  ${int(step.inputTokens)}/${int(step.outputTokens)} tok  ${usd(step.costUsd)}`

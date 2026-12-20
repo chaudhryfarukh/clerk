@@ -340,6 +340,8 @@ export class ScriptedModel implements ModelClient {
   readonly model = "scripted";
   private turn = 0;
 
+  constructor(readonly standInFor: string) {}
+
   createMessage(request: ModelRequest, signal: AbortSignal): Promise<Message> {
     signal.throwIfAborted();
     const action = nextAction(request.messages);

@@ -386,5 +386,17 @@ describe("agent loop edge cases", () => {
     const run = await process(clerk, "doc");
     // claude-sonnet-5-5: $2 per million input tokens, $10 per million output tokens.
     expect(run.costUsd).toBeCloseTo(3, 6);
+    expect(run.standInFor).toBeNull();
+  });
+
+  it("prices scripted calls at the list prices of the model it stands in for", async () => {
+    const clerk = testClerk();
+    const run = await process(clerk, sample("ticket-01-2fa.txt"));
+    const expected = (run.inputTokens * 2 + run.outputTokens * 10) / 1_000_000;
+
+    expect(run.model).toBe("scripted");
+    expect(run.standInFor).toBe("claude-sonnet-5-5");
+    expect(run.costUsd).toBeGreaterThan(0);
+    expect(run.costUsd).toBeCloseTo(expected, 5);
   });
 });

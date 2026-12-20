@@ -95,6 +95,7 @@ describe("RunStore", () => {
       sourceName: "t.txt",
       idempotencyKey: null,
       model: "scripted",
+      standInFor: "claude-sonnet-5-5",
       state: { messages: [] },
     });
   }

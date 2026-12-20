@@ -18,7 +18,8 @@ if (cases.length === 0) {
   console.error(`no case named ${values.case ?? ""}`);
   process.exit(2);
 }
-const model = config.provider === "anthropic" ? config.model : "scripted";
+const model =
+  config.provider === "anthropic" ? config.model : `scripted, priced as ${config.model}`;
 console.error(`running ${String(cases.length)} cases against ${model}`);
 
 const results = await runEvals(config, cases, {

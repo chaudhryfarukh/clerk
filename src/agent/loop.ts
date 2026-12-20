@@ -225,7 +225,7 @@ export class Agent {
         return fail("model_error", (err as Error).message);
       }
 
-      const usage = usageOf(message);
+      const usage = usageOf(message, model.standInFor);
       modelCalls++;
       tokens += totalTokens(usage);
       runs.appendStep(runId, {

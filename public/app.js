@@ -23,7 +23,10 @@ function h(tag, attrs = {}, ...children) {
 const fmt = {
   int: (n) => (n ?? 0).toLocaleString("en-US"),
   usd: (n) => (n === null || n === undefined ? "n/a" : `$${n.toFixed(n < 0.01 ? 5 : 4)}`),
-  ms: (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`),
+  ms: (n) => {
+    if (n >= 1000) return `${(n / 1000).toFixed(1)} s`;
+    return n >= 10 ? `${Math.round(n)} ms` : `${n.toFixed(1)} ms`;
+  },
   when: (iso) =>
     new Date(iso).toLocaleString("en-GB", {
       day: "2-digit",
@@ -84,7 +87,10 @@ function tiles(run) {
     { class: "tiles" },
     tile(fmt.int(run.modelCalls), "model calls"),
     tile(`${fmt.int(input)} / ${fmt.int(run.outputTokens)}`, "tokens in / out"),
-    tile(fmt.usd(run.costUsd), `est. cost (${run.model})`),
+    tile(
+      fmt.usd(run.costUsd),
+      run.standInFor ? `est. cost at ${run.standInFor} prices` : "est. cost",
+    ),
     tile(fmt.ms(run.activeMs), "active time"),
   );
 }
@@ -116,8 +122,13 @@ function banner(run, steps) {
   return run.summary ? h("p", { class: "summary" }, run.summary) : null;
 }
 
-function numbers(step) {
-  const parts = [fmt.ms(step.latencyMs)];
+// A stand-in model answers instantly, so its timing would say nothing about Claude's.
+function timed(step, run) {
+  return !(step.kind === "model" && run.standInFor);
+}
+
+function numbers(step, run) {
+  const parts = [timed(step, run) ? fmt.ms(step.latencyMs) : "—"];
   if (step.kind === "model") {
     parts.push(
       `${fmt.int(step.inputTokens)} in / ${fmt.int(step.outputTokens)} out`,
@@ -127,8 +138,8 @@ function numbers(step) {
   return parts.join(" · ");
 }
 
-function stepRow(step, maxLatency) {
-  const width = maxLatency > 0 ? Math.max(1, (step.latencyMs / maxLatency) * 100) : 1;
+function stepRow(step, run, maxLatency) {
+  const width = timed(step, run) ? Math.max(1, (step.latencyMs / maxLatency) * 100) : 0;
   const approval = step.policy?.approval;
   return h(
     "li",
@@ -139,10 +150,15 @@ function stepRow(step, maxLatency) {
     status(step.status),
     h(
       "div",
-      { class: "bar-track", title: `${step.name}: ${fmt.ms(step.latencyMs)}` },
+      {
+        class: "bar-track",
+        title: timed(step, run)
+          ? `${step.name}: ${fmt.ms(step.latencyMs)}`
+          : `${step.name}: stand-in model, latency not measured`,
+      },
       h("div", { class: "bar", style: `width:${width.toFixed(1)}%` }),
     ),
-    h("span", { class: "nums" }, numbers(step)),
+    h("span", { class: "nums" }, numbers(step, run)),
     h(
       "div",
       { class: "step-extra" },
@@ -167,7 +183,7 @@ function stepRow(step, maxLatency) {
 async function showRun(id) {
   const { run, steps } = await getJson(`/runs/${encodeURIComponent(id)}`);
   // The floor keeps millisecond jitter between fast tool calls from drawing full-width bars.
-  const maxLatency = Math.max(100, ...steps.map((s) => s.latencyMs));
+  const maxLatency = Math.max(100, ...steps.filter((s) => timed(s, run)).map((s) => s.latencyMs));
   detail.replaceChildren(
     h("h1", {}, run.sourceName ?? run.id),
     h(
@@ -183,7 +199,7 @@ async function showRun(id) {
     h(
       "ol",
       { class: "timeline" },
-      steps.map((s) => stepRow(s, maxLatency)),
+      steps.map((s) => stepRow(s, run, maxLatency)),
     ),
     h(
       "details",
@@ -211,7 +227,9 @@ filter.addEventListener("change", () => void refreshList());
 
 getJson("/healthz")
   .then((health) => {
-    document.getElementById("model").textContent = `model: ${health.model}`;
+    document.getElementById("model").textContent = health.stand_in_for
+      ? `model: ${health.model}, standing in for ${health.stand_in_for}`
+      : `model: ${health.model}`;
   })
   .catch(() => {});
 
