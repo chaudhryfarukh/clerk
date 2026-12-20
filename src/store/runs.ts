@@ -1,0 +1,302 @@
+import { createHash } from "node:crypto";
+import { redact, redactText } from "../domain/redact.js";
+import type { Db } from "./db.js";
+
+export type RunStatus = "running" | "awaiting_approval" | "completed" | "failed";
+
+export interface Run {
+  id: string;
+  status: RunStatus;
+  sourceName: string | null;
+  documentSha256: string;
+  documentPreview: string;
+  idempotencyKey: string | null;
+  model: string;
+  documentType: string | null;
+  summary: string | null;
+  failureReason: string | null;
+  failureDetail: string | null;
+  modelCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: number;
+  activeMs: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StepKind = "model" | "tool" | "approval";
+
+export interface StepInput {
+  kind: StepKind;
+  name: string;
+  status: string;
+  input: unknown;
+  output: unknown;
+  policy?: unknown;
+  latencyMs: number;
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    costUsd: number | null;
+  };
+  startedAt: Date;
+}
+
+export interface Step {
+  seq: number;
+  kind: StepKind;
+  name: string;
+  status: string;
+  input: unknown;
+  output: unknown;
+  policy: unknown;
+  latencyMs: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+  costUsd: number | null;
+  startedAt: string;
+}
+
+type Row = Record<string, unknown>;
+
+function toRun(r: Row): Run {
+  return {
+    id: r.id as string,
+    status: r.status as RunStatus,
+    sourceName: r.source_name as string | null,
+    documentSha256: r.document_sha256 as string,
+    documentPreview: r.document_preview as string,
+    idempotencyKey: r.idempotency_key as string | null,
+    model: r.model as string,
+    documentType: r.document_type as string | null,
+    summary: r.summary as string | null,
+    failureReason: r.failure_reason as string | null,
+    failureDetail: r.failure_detail as string | null,
+    modelCalls: r.model_calls as number,
+    inputTokens: r.input_tokens as number,
+    outputTokens: r.output_tokens as number,
+    cacheReadTokens: r.cache_read_tokens as number,
+    cacheWriteTokens: r.cache_write_tokens as number,
+    costUsd: r.cost_usd as number,
+    activeMs: r.active_ms as number,
+    createdAt: r.created_at as string,
+    updatedAt: r.updated_at as string,
+  };
+}
+
+function toStep(r: Row): Step {
+  return {
+    seq: r.seq as number,
+    kind: r.kind as StepKind,
+    name: r.name as string,
+    status: r.status as string,
+    input: JSON.parse(r.input as string),
+    output: JSON.parse(r.output as string),
+    policy: r.policy === null ? null : JSON.parse(r.policy as string),
+    latencyMs: r.latency_ms as number,
+    inputTokens: r.input_tokens as number | null,
+    outputTokens: r.output_tokens as number | null,
+    cacheReadTokens: r.cache_read_tokens as number | null,
+    cacheWriteTokens: r.cache_write_tokens as number | null,
+    costUsd: r.cost_usd as number | null,
+    startedAt: r.started_at as string,
+  };
+}
+
+export function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+const PREVIEW_CHARS = 4000;
+
+/**
+ * Runs and their traces. Everything written to trace columns is redacted. The `state`
+ * column is the exception: it holds the raw conversation so a paused run can resume
+ * exactly where it stopped, and it is cleared as soon as the run ends.
+ */
+export class RunStore {
+  constructor(private readonly db: Db) {}
+
+  create(params: {
+    id: string;
+    document: string;
+    sourceName: string | null;
+    idempotencyKey: string | null;
+    model: string;
+    state: unknown;
+  }): Run {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO runs (id, status, source_name, document_sha256, document_preview, idempotency_key,
+           model, state, created_at, updated_at)
+         VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        params.id,
+        params.sourceName,
+        sha256(params.document),
+        redactText(params.document.slice(0, PREVIEW_CHARS)),
+        params.idempotencyKey,
+        params.model,
+        JSON.stringify(params.state),
+        now,
+        now,
+      );
+    return this.mustGet(params.id);
+  }
+
+  get(id: string): Run | undefined {
+    const row = this.db.prepare("SELECT * FROM runs WHERE id = ?").get(id) as Row | undefined;
+    return row && toRun(row);
+  }
+
+  mustGet(id: string): Run {
+    const run = this.get(id);
+    if (!run) throw new Error(`run ${id} not found`);
+    return run;
+  }
+
+  findByIdempotencyKey(key: string): Run | undefined {
+    const row = this.db.prepare("SELECT * FROM runs WHERE idempotency_key = ?").get(key) as
+      Row | undefined;
+    return row && toRun(row);
+  }
+
+  list(params: { limit: number; status?: RunStatus | undefined }): Run[] {
+    const rows = params.status
+      ? this.db
+          .prepare("SELECT * FROM runs WHERE status = ? ORDER BY created_at DESC, id DESC LIMIT ?")
+          .all(params.status, params.limit)
+      : this.db
+          .prepare("SELECT * FROM runs ORDER BY created_at DESC, id DESC LIMIT ?")
+          .all(params.limit);
+    return (rows as Row[]).map(toRun);
+  }
+
+  loadState<T>(id: string): T {
+    const row = this.db.prepare("SELECT state FROM runs WHERE id = ?").get(id) as
+      { state: string | null } | undefined;
+    if (!row?.state) throw new Error(`run ${id} has no resumable state`);
+    return JSON.parse(row.state) as T;
+  }
+
+  appendStep(runId: string, step: StepInput): number {
+    return this.db.transaction(() => {
+      const { next } = this.db
+        .prepare("SELECT coalesce(max(seq), 0) + 1 AS next FROM trace_steps WHERE run_id = ?")
+        .get(runId) as { next: number };
+      this.db
+        .prepare(
+          `INSERT INTO trace_steps (run_id, seq, kind, name, status, input, output, policy, latency_ms,
+             input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, started_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          runId,
+          next,
+          step.kind,
+          step.name,
+          step.status,
+          JSON.stringify(redact(step.input) ?? null),
+          JSON.stringify(redact(step.output) ?? null),
+          step.policy === undefined ? null : JSON.stringify(redact(step.policy)),
+          Math.round(step.latencyMs),
+          step.usage?.inputTokens ?? null,
+          step.usage?.outputTokens ?? null,
+          step.usage?.cacheReadTokens ?? null,
+          step.usage?.cacheWriteTokens ?? null,
+          step.usage?.costUsd ?? null,
+          step.startedAt.toISOString(),
+        );
+      if (step.usage) {
+        this.db
+          .prepare(
+            `UPDATE runs SET model_calls = model_calls + 1, input_tokens = input_tokens + ?,
+               output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,
+               cache_write_tokens = cache_write_tokens + ?, cost_usd = cost_usd + ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(
+            step.usage.inputTokens,
+            step.usage.outputTokens,
+            step.usage.cacheReadTokens,
+            step.usage.cacheWriteTokens,
+            step.usage.costUsd ?? 0,
+            new Date().toISOString(),
+            runId,
+          );
+      }
+      return next;
+    })();
+  }
+
+  steps(runId: string): Step[] {
+    return (
+      this.db.prepare("SELECT * FROM trace_steps WHERE run_id = ? ORDER BY seq").all(runId) as Row[]
+    ).map(toStep);
+  }
+
+  setDocumentType(id: string, documentType: string): void {
+    this.db.prepare("UPDATE runs SET document_type = ? WHERE id = ?").run(documentType, id);
+  }
+
+  pause(id: string, state: unknown, activeMs: number): void {
+    this.db
+      .prepare(
+        "UPDATE runs SET status = 'awaiting_approval', state = ?, active_ms = ?, updated_at = ? WHERE id = ? AND status = 'running'",
+      )
+      .run(JSON.stringify(state), activeMs, new Date().toISOString(), id);
+  }
+
+  /**
+   * Moves a paused run back to running. The conditional update is the lock: when two
+   * reviewers decide at once, exactly one of them gets `true`.
+   */
+  claimForResume(id: string): boolean {
+    const result = this.db
+      .prepare(
+        "UPDATE runs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'awaiting_approval'",
+      )
+      .run(new Date().toISOString(), id);
+    return result.changes === 1;
+  }
+
+  finish(
+    id: string,
+    outcome:
+      | { status: "completed"; summary: string }
+      | { status: "failed"; reason: string; detail: string },
+    activeMs: number,
+  ): void {
+    const summary = outcome.status === "completed" ? redactText(outcome.summary) : null;
+    const reason = outcome.status === "failed" ? outcome.reason : null;
+    const detail = outcome.status === "failed" ? redactText(outcome.detail) : null;
+    this.db
+      .prepare(
+        `UPDATE runs SET status = ?, summary = ?, failure_reason = ?, failure_detail = ?, active_ms = ?,
+           state = NULL, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(outcome.status, summary, reason, detail, activeMs, new Date().toISOString(), id);
+  }
+
+  /** Runs left `running` by a previous process cannot be continued safely. */
+  failInterrupted(): number {
+    const result = this.db
+      .prepare(
+        `UPDATE runs SET status = 'failed', failure_reason = 'interrupted',
+           failure_detail = 'process stopped while the run was in progress', state = NULL, updated_at = ?
+         WHERE status = 'running'`,
+      )
+      .run(new Date().toISOString());
+    return result.changes;
+  }
+}
