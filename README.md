@@ -51,16 +51,18 @@ The loop is written directly against the Messages API (`@anthropic-ai/sdk`, no a
 
 Before any tool runs, the policy gate evaluates it. Rules are plain functions over the database, so the model cannot argue its way past them:
 
-| Rule                                          | Effect           | Fires when                                                                                |
-| --------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------- |
-| `payment.vendor_known`, `vendor_active`       | deny             | vendor id is not on file, or the vendor is suspended                                      |
-| `payment.not_duplicate`                       | deny             | the same vendor and invoice number was already paid                                       |
-| `payment.vat_check_passed`                    | deny             | the stored invoice failed the VAT check                                                   |
-| `payment.invoice_exists`, `*_matches_invoice` | deny             | the invoice was never extracted, or the call disagrees with it (vendor, amount, currency) |
-| `payment.amount_threshold`                    | require approval | total above SAR 50,000, AED 50,000, USD 13,000, GBP 10,000 or CAD 18,000                  |
-| `payment.admin_threshold`                     | admin approval   | total above ten times the threshold (SAR 500,000 and so on); a reviewer can only reject   |
-| `payment.bank_details_recently_changed`       | require approval | the vendor's bank details changed in the last 30 days                                     |
-| `escalation.requested`                        | require approval | the model called `request_human_approval`                                                 |
+| Rule                                               | Effect           | Fires when                                                                                        |
+| -------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------- |
+| `payment.vendor_known`, `vendor_active`            | deny             | vendor id is not on file, or the vendor is suspended                                              |
+| `payment.not_duplicate`                            | deny             | the same vendor and invoice number was already paid                                               |
+| `payment.vat_check_passed`                         | deny             | the stored invoice failed the VAT check                                                           |
+| `payment.invoice_exists`, `vendor_matches_invoice` | deny             | the invoice was never extracted, or its tax id belongs to another vendor                          |
+| `payment.amount_matches_invoice`                   | deny             | the amount or currency is not the balance due: the total less any deposit or advance already paid |
+| `payment.not_credit_note`                          | deny             | the document is a credit note, which reduces what is owed and is never paid out                   |
+| `payment.amount_threshold`                         | require approval | total above SAR 50,000, AED 50,000, USD 13,000, GBP 10,000 or CAD 18,000                          |
+| `payment.admin_threshold`                          | admin approval   | total above ten times the threshold (SAR 500,000 and so on); a reviewer can only reject           |
+| `payment.bank_details_recently_changed`            | require approval | the vendor's bank details changed in the last 30 days                                             |
+| `escalation.requested`                             | require approval | the model called `request_human_approval`                                                         |
 
 A denied call returns a `tool_result` with `is_error: true` that names the rule, so the model can route the invoice to a person instead. A held call pauses the run in `awaiting_approval` with the full conversation saved; approving or rejecting resumes it in whatever process handles the request, days later if need be.
 

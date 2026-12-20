@@ -57,8 +57,17 @@ export interface Invoice {
   vatRate: number;
   vatMinor: number;
   totalMinor: number;
+  /** A credit note reduces what is owed and is never paid out. */
+  kind: "invoice" | "credit_note";
+  /** Deposits or advances the document shows as already paid against it. */
+  amountPaidMinor: number;
   vatOk: boolean;
   vatIssues: string[];
+}
+
+/** What is left to pay on an invoice: its total less anything already paid. */
+export function balanceDueMinor(invoice: Invoice): number {
+  return invoice.totalMinor - invoice.amountPaidMinor;
 }
 
 export interface Payment {
@@ -129,6 +138,8 @@ function toInvoice(r: Row): Invoice {
     vatRate: r.vat_rate as number,
     vatMinor: r.vat_minor as number,
     totalMinor: r.total_minor as number,
+    kind: r.kind as Invoice["kind"],
+    amountPaidMinor: r.amount_paid_minor as number,
     vatOk: r.vat_ok === 1,
     vatIssues: JSON.parse(r.vat_issues as string) as string[],
   };
@@ -230,9 +241,11 @@ export class BusinessStore {
     this.db
       .prepare(
         `INSERT INTO invoices (id, run_id, vendor_name, vendor_tax_id, invoice_number, issue_date, due_date,
-           currency, jurisdiction, subtotal_minor, vat_rate, vat_minor, total_minor, vat_ok, vat_issues, created_at)
+           currency, jurisdiction, subtotal_minor, vat_rate, vat_minor, total_minor, kind, amount_paid_minor,
+           vat_ok, vat_issues, created_at)
          VALUES (@id, @runId, @vendorName, @vendorTaxId, @invoiceNumber, @issueDate, @dueDate, @currency,
-           @jurisdiction, @subtotalMinor, @vatRate, @vatMinor, @totalMinor, @vatOk, @vatIssues, @createdAt)`,
+           @jurisdiction, @subtotalMinor, @vatRate, @vatMinor, @totalMinor, @kind, @amountPaidMinor,
+           @vatOk, @vatIssues, @createdAt)`,
       )
       .run({
         ...invoice,

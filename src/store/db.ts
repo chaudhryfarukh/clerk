@@ -220,6 +220,11 @@ const MIGRATIONS: string[] = [
   ALTER TABLE runs ADD COLUMN batch_id TEXT REFERENCES batches (id);
   CREATE INDEX runs_batch ON runs (batch_id);
   `,
+  `
+  ALTER TABLE invoices ADD COLUMN kind TEXT NOT NULL DEFAULT 'invoice'
+    CHECK (kind IN ('invoice', 'credit_note'));
+  ALTER TABLE invoices ADD COLUMN amount_paid_minor INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDb(path: string): Db {

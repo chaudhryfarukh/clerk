@@ -22,6 +22,8 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
     vatRate: 15,
     vatMinor: 63000,
     totalMinor: 483000,
+    kind: "invoice",
+    amountPaidMinor: 0,
     vatOk: true,
     vatIssues: [],
     ...overrides,
@@ -78,6 +80,27 @@ describe("payment policy", () => {
   it("blocks an amount or currency that differs from the invoice total", () => {
     expect(rules(pay(invoice(), { amount: 4830.01 }))).toEqual(["payment.amount_matches_invoice"]);
     expect(rules(pay(invoice(), { currency: "USD" }))).toContain("payment.amount_matches_invoice");
+  });
+
+  it("expects the balance due when part of the invoice was paid in advance", () => {
+    const partPaid = invoice({ amountPaidMinor: 183000 });
+    expect(pay(partPaid, { amount: 3000 })).toEqual({ effect: "allow", hits: [] });
+    const full = pay(partPaid, { amount: 4830 });
+    expect(rules(full)).toEqual(["payment.amount_matches_invoice"]);
+    expect(full.hits[0]?.reason).toBe(
+      "payment of SAR 4,830.00 does not equal the balance due SAR 3,000.00 (total SAR 4,830.00 less SAR 1,830.00 already paid)",
+    );
+    const prepaid = pay(invoice({ amountPaidMinor: 483000 }), { amount: 4830 });
+    expect(prepaid.hits[0]?.reason).toBe(
+      "nothing is due: AMS-2026-0587 was paid in full in advance",
+    );
+  });
+
+  it("never pays a credit note, whatever the amount", () => {
+    const credit = invoice({ kind: "credit_note" });
+    const decision = pay(credit);
+    expect(decision.effect).toBe("deny");
+    expect(rules(decision)).toEqual(["payment.not_credit_note"]);
   });
 
   it("blocks when the invoice's tax id belongs to someone else", () => {
