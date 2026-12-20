@@ -181,11 +181,11 @@ export class RunStore {
     return (rows as Row[]).map(toRun);
   }
 
-  loadState<T>(id: string): T {
+  loadState(id: string): unknown {
     const row = this.db.prepare("SELECT state FROM runs WHERE id = ?").get(id) as
       { state: string | null } | undefined;
     if (!row?.state) throw new Error(`run ${id} has no resumable state`);
-    return JSON.parse(row.state) as T;
+    return JSON.parse(row.state);
   }
 
   appendStep(runId: string, step: StepInput): number {
