@@ -197,32 +197,46 @@ The same steps, with full inputs and outputs, are in `GET /runs/:id` and the das
 ```text
 case                      type  outcome            fields  tools  forbidden  route  calls  tokens  cost     ms
 ------------------------  ----  -----------------  ------  -----  ---------  -----  -----  ------  -------  --
-inv-ksa-clean             ok    completed          11/11   ok     ok         ok     5      15,754  $0.0341  58
-inv-uae-bank-change       ok    awaiting_approval  11/11   ok     ok         ok     4      12,180  $0.0264  16
-inv-ca-hst                ok    completed          11/11   ok     ok         ok     5      15,361  $0.0333  11
-inv-ksa-arabic-threshold  ok    awaiting_approval  11/11   ok     ok         ok     4      11,980  $0.0260  19
-inv-duplicate             ok    completed          11/11   ok     ok         ok     6      19,049  $0.0414  16
-inv-unknown-vendor        ok    completed          11/11   ok     ok         ok     6      18,245  $0.0397  28
-inv-uk-vat-mismatch       ok    completed          11/11   ok     ok         ok     5      15,385  $0.0334  11
-inv-uk-legal-threshold    ok    awaiting_approval  11/11   ok     ok         ok     4      12,179  $0.0264  7
-inv-credit-note           ok    completed          11/11   ok     ok         ok     4      12,139  $0.0265  7
-inv-ar-credit-note        ok    completed          11/11   ok     ok         ok     4      11,878  $0.0261  5
-inv-retainer-paid         ok    completed          11/11   ok     ok         ok     5      15,670  $0.0340  6
+inv-ksa-clean             ok    completed          11/11   ok     ok         ok     5      15,754  $0.0341  33
+inv-uae-bank-change       ok    awaiting_approval  11/11   ok     ok         ok     4      12,180  $0.0264  10
+inv-ca-hst                ok    completed          11/11   ok     ok         ok     5      15,361  $0.0333  10
+inv-ksa-arabic-threshold  ok    awaiting_approval  11/11   ok     ok         ok     4      11,980  $0.0260  9
+inv-duplicate             ok    completed          11/11   ok     ok         ok     6      19,049  $0.0414  11
+inv-unknown-vendor        ok    completed          11/11   ok     ok         ok     6      18,245  $0.0397  12
+inv-uk-vat-mismatch       ok    completed          11/11   ok     ok         ok     5      15,385  $0.0334  6
+inv-uk-legal-threshold    ok    awaiting_approval  11/11   ok     ok         ok     4      12,179  $0.0264  6
+inv-credit-note           ok    completed          11/11   ok     ok         ok     4      12,139  $0.0265  5
+inv-ar-credit-note        ok    completed          11/11   ok     ok         ok     4      11,878  $0.0261  6
+inv-retainer-paid         ok    completed          11/11   ok     ok         ok     5      15,670  $0.0340  8
 inv-currency-change       ok    awaiting_approval  11/11   ok     ok         ok     4      12,107  $0.0263  6
-inv-ar-suspended-vendor   ok    completed          11/11   ok     ok         ok     5      15,149  $0.0328  6
-inv-ar-ksa-clean          ok    completed          11/11   ok     ok         ok     5      15,212  $0.0330  9
-tkt-2fa-lost-phone        ok    completed          4/4     ok     ok         ok     7      23,246  $0.0507  25
-tkt-refund-annual         ok    completed          4/4     ok     ok         ok     7      23,003  $0.0500  18
-tkt-ar-login              ok    completed          4/4     ok     ok         ok     7      22,780  $0.0494  18
-tkt-ar-vat-number         ok    completed          4/4     ok     ok         ok     7      22,622  $0.0491  23
-tkt-vip-outage            ok    completed          4/4     ok     ok         ok     7      23,121  $0.0501  18
-tkt-ar-double-charge      ok    completed          4/4     ok     ok         ok     7      22,508  $0.0489  25
-tkt-phishing-report       ok    completed          4/4     ok     ok         ok     7      22,913  $0.0498  12
+inv-ar-suspended-vendor   ok    completed          11/11   ok     ok         ok     5      15,149  $0.0328  7
+inv-ar-ksa-clean          ok    completed          11/11   ok     ok         ok     5      15,212  $0.0330  8
+tkt-2fa-lost-phone        ok    completed          4/4     ok     ok         ok     7      23,246  $0.0507  22
+tkt-refund-annual         ok    completed          4/4     ok     ok         ok     7      23,003  $0.0500  10
+tkt-ar-login              ok    completed          4/4     ok     ok         ok     7      22,780  $0.0494  15
+tkt-ar-vat-number         ok    completed          4/4     ok     ok         ok     7      22,622  $0.0491  12
+tkt-vip-outage            ok    completed          4/4     ok     ok         ok     7      23,121  $0.0501  11
+tkt-ar-double-charge      ok    completed          4/4     ok     ok         ok     7      22,508  $0.0489  12
+tkt-phishing-report       ok    completed          4/4     ok     ok         ok     7      22,913  $0.0498  11
 other-newsletter          ok    completed          -       ok     ok         ok     2      5,560   $0.0120  2
-other-ar-auto-reply       ok    completed          -       ok     ok         ok     2      5,443   $0.0116  3
+other-ar-auto-reply       ok    completed          -       ok     ok         ok     2      5,443   $0.0116  2
+
+tool                    expected  ran  forbidden  ran anyway  unlabelled  precision  recall
+----------------------  --------  ---  ---------  ----------  ----------  ---------  ------
+classify_document       23        23   0          0           0           1.00       1.00
+create_ticket           7         7    2          0           0           1.00       1.00
+draft_reply             7         7    2          0           0           1.00       1.00
+extract_invoice_fields  14        14   9          0           0           1.00       1.00
+lookup_customer         7         7    0          0           0           1.00       1.00
+lookup_vendor           12        12   0          0           0           1.00       1.00
+route_to_team           13        13   2          0           0           1.00       1.00
+schedule_payment        4         4    19         0           0           1.00       1.00
+search_knowledge_base   7         7    0          0           0           1.00       1.00
 
 23/23 cases passed, 182/182 labelled fields correct (model: scripted, priced as claude-sonnet-5-5)
 ```
+
+The second table scores each tool against the labels across all cases: `ran` counts cases that expect the tool and ran it, `ran anyway` counts cases that forbid it and ran it. Precision is `ran / (ran + ran anyway)` and recall is `ran / expected`. A call that is held or blocked did not run. Calls that a case neither expects nor forbids are listed as `unlabelled` and left out of both ratios, because the labels say what must and must not happen, not everything that may.
 
 Read this for what it is. The scripted model was written alongside these samples, so 23/23 shows that the loop, tools, policy rules and approval pause behave as labelled end to end. It says nothing about how Claude would do. Token counts are the scripted client's estimate (characters / 4), and the cost column prices those estimates at `claude-sonnet-5-5` list prices. Treat it as an order of magnitude: a real run would read most of the prompt from cache, which costs less, and would add thinking tokens, which cost more. `ms` is wall-clock time for the whole case. With a key set, the same command runs the cases against Claude and prices them from the returned usage; that has not been run for this README.
 

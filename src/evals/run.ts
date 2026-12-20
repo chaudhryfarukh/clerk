@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { loadConfig } from "../config.js";
-import { formatResults } from "./score.js";
+import { formatResults, toolScores } from "./score.js";
 import { loadCases, runEvals } from "./suite.js";
 
 const { values } = parseArgs({
@@ -27,5 +27,9 @@ const results = await runEvals(config, cases, {
     console.error(`  ${r.passed ? "pass" : "FAIL"}  ${r.id}`);
   },
 });
-console.log(values.json ? JSON.stringify(results, null, 2) : formatResults(results, model));
+console.log(
+  values.json
+    ? JSON.stringify({ cases: results, tools: toolScores(results) }, null, 2)
+    : formatResults(results, model),
+);
 process.exitCode = results.every((r) => r.passed) ? 0 : 1;
