@@ -16,6 +16,7 @@ const STATUS_STYLE: Record<string, Style> = {
   rejected: "red",
   error: "red",
   invalid: "red",
+  replayed: "dim",
 };
 
 interface PolicyView {

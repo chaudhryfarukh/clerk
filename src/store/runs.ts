@@ -55,6 +55,13 @@ export interface StepInput {
   startedAt: Date;
 }
 
+/** A tool call's result as it was sent to the model. */
+export interface RecordedExecution {
+  tool: string;
+  content: string;
+  isError: boolean;
+}
+
 export interface Step {
   seq: number;
   kind: StepKind;
@@ -127,8 +134,9 @@ const PREVIEW_CHARS = 4000;
 
 /**
  * Runs and their traces. Everything written to trace columns is redacted. The `state`
- * column is the exception: it holds the raw conversation so a paused run can resume
- * exactly where it stopped, and it is cleared as soon as the run ends.
+ * column is the exception: it holds the raw conversation, checkpointed after every model
+ * turn, so a paused or interrupted run can continue exactly where it stopped. It is
+ * cleared as soon as the run ends.
  */
 export class RunStore {
   constructor(private readonly db: Db) {}
@@ -270,6 +278,38 @@ export class RunStore {
     ).map(toStep);
   }
 
+  /** Saves the conversation of a running run so another process can pick it up. */
+  saveState(id: string, state: unknown): void {
+    this.db
+      .prepare("UPDATE runs SET state = ?, updated_at = ? WHERE id = ? AND status = 'running'")
+      .run(JSON.stringify(state), new Date().toISOString(), id);
+  }
+
+  recordedExecution(runId: string, toolUseId: string): RecordedExecution | undefined {
+    const row = this.db
+      .prepare(
+        "SELECT tool, content, is_error FROM tool_executions WHERE run_id = ? AND tool_use_id = ?",
+      )
+      .get(runId, toolUseId) as { tool: string; content: string; is_error: number } | undefined;
+    return row && { tool: row.tool, content: row.content, isError: row.is_error === 1 };
+  }
+
+  recordExecution(runId: string, toolUseId: string, execution: RecordedExecution): void {
+    this.db
+      .prepare(
+        `INSERT INTO tool_executions (run_id, tool_use_id, tool, content, is_error, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        runId,
+        toolUseId,
+        execution.tool,
+        execution.content,
+        execution.isError ? 1 : 0,
+        new Date().toISOString(),
+      );
+  }
+
   setDocumentType(id: string, documentType: string): void {
     this.db.prepare("UPDATE runs SET document_type = ? WHERE id = ?").run(documentType, id);
   }
@@ -305,13 +345,17 @@ export class RunStore {
     const summary = outcome.status === "completed" ? redactText(outcome.summary) : null;
     const reason = outcome.status === "failed" ? outcome.reason : null;
     const detail = outcome.status === "failed" ? redactText(outcome.detail) : null;
-    this.db
-      .prepare(
-        `UPDATE runs SET status = ?, summary = ?, failure_reason = ?, failure_detail = ?, active_ms = ?,
-           state = NULL, updated_at = ?
-         WHERE id = ?`,
-      )
-      .run(outcome.status, summary, reason, detail, activeMs, new Date().toISOString(), id);
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `UPDATE runs SET status = ?, summary = ?, failure_reason = ?, failure_detail = ?, active_ms = ?,
+             state = NULL, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(outcome.status, summary, reason, detail, activeMs, new Date().toISOString(), id);
+      // Recorded results hold unredacted tool output, like the state; neither outlives the run.
+      this.db.prepare("DELETE FROM tool_executions WHERE run_id = ?").run(id);
+    })();
   }
 
   /** Runs left `running` by a previous process cannot be continued safely. */
