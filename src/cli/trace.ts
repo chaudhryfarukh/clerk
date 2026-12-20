@@ -27,7 +27,8 @@ interface PolicyView {
 // Sub-millisecond tool calls are common against SQLite; rounding them all to "0 ms" hides
 // the difference between a lookup and a write.
 function ms(n: number): string {
-  return n >= 10 ? `${Math.round(n)} ms` : `${n.toFixed(1)} ms`;
+  if (n >= 10) return `${Math.round(n)} ms`;
+  return n < 0.1 ? "<0.1 ms" : `${n.toFixed(1)} ms`;
 }
 
 function compact(value: unknown, max: number): string {

@@ -23,7 +23,7 @@ describe("formatTrace", () => {
     expect(out).toMatch(/est\. cost \$0\.\d{4} at claude-sonnet-5-5 prices/);
     // Scripted model calls show no latency; tool calls show measured time.
     expect(out).toMatch(/ {2}1 {2}model {5}scripted +tool_use +— /);
-    expect(out).toMatch(/ {2}2 {2}tool {6}classify_document +ok +\d+\.\d ms/);
+    expect(out).toMatch(/ {2}2 {2}tool {6}classify_document +ok +(<0\.1|\d+\.\d) ms/);
     expect(out).not.toContain("\u001b[");
   });
 

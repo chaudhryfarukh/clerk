@@ -106,6 +106,36 @@ describe("RunStore", () => {
     expect(run.documentSha256).toHaveLength(64);
   });
 
+  it("lists runs newest first with blocked, approved and rejected call counts", () => {
+    createRun("run_a");
+    createRun("run_b");
+    const step = (status: string, kind: "tool" | "approval" = "tool", approved?: boolean) => ({
+      kind,
+      name: "schedule_payment",
+      status,
+      input: {},
+      output: null,
+      ...(approved !== undefined && {
+        policy: { approval: { approved, reviewer: "maha.alharbi", note: null } },
+      }),
+      latencyMs: 0.2,
+      startedAt: new Date(),
+    });
+    runs.appendStep("run_a", step("blocked"));
+    runs.appendStep("run_a", step("ok"));
+    runs.appendStep("run_a", step("ok", "tool", true));
+    runs.appendStep("run_b", step("awaiting_approval"));
+    runs.appendStep("run_b", step("rejected", "approval"));
+    runs.appendStep("run_b", step("rejected"));
+
+    const listed = runs.list({ limit: 10 });
+    expect(listed.map((r) => [r.id, r.blockedCalls, r.approvedCalls, r.rejectedCalls])).toEqual([
+      ["run_b", 0, 0, 1],
+      ["run_a", 1, 1, 0],
+    ]);
+    expect(runs.list({ limit: 10, status: "completed" })).toEqual([]);
+  });
+
   it("redacts trace steps and numbers them per run", () => {
     createRun();
     runs.appendStep("run_1", {

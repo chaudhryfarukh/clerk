@@ -74,8 +74,13 @@ async function run(clerk: Clerk, command: string, arg: string | undefined, value
       if (!Number.isInteger(limit) || limit < 1)
         throw new UsageError("--limit must be a positive integer");
       for (const r of clerk.runs.list({ status: values.status as RunStatus | undefined, limit })) {
+        const flags = [
+          r.blockedCalls ? `${String(r.blockedCalls)} blocked` : "",
+          r.approvedCalls ? `${String(r.approvedCalls)} approved` : "",
+          r.rejectedCalls ? `${String(r.rejectedCalls)} rejected` : "",
+        ].filter(Boolean);
         const columns = [r.id, r.status.padEnd(17), (r.documentType ?? "-").padEnd(14)];
-        console.log([...columns, r.sourceName ?? ""].join("  "));
+        console.log([...columns, r.sourceName ?? "", ...flags].join("  "));
       }
       return 0;
     }

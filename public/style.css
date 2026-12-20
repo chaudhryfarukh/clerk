@@ -118,6 +118,13 @@ body {
   grid-column: 1 / -1;
   font-size: 12.5px;
 }
+.run-flags {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12.5px;
+}
 .status {
   display: inline-flex;
   align-items: center;
