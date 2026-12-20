@@ -29,6 +29,7 @@ export default tseslint.config(
         window: "readonly",
         fetch: "readonly",
         URLSearchParams: "readonly",
+        FormData: "readonly",
         Node: "readonly",
         setInterval: "readonly",
       },

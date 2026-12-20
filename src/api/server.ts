@@ -5,6 +5,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Clerk } from "../clerk.js";
+import { addDays, startOfDay } from "../domain/calendar.js";
 import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "../errors.js";
 import { summarize } from "../store/batches.js";
 import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
@@ -21,9 +22,13 @@ const CreateRunBody = z.strictObject({
 const CreateBatchBody = z.strictObject({
   documents: z.array(CreateRunBody).min(1).max(MAX_BATCH_DOCUMENTS),
 });
+const isoDate = z.iso.date();
 const ListRunsQuery = z.object({
   status: z.enum(["running", "awaiting_approval", "completed", "failed"]).optional(),
   batch: z.string().min(1).optional(),
+  type: z.enum(["invoice", "support_ticket", "other", "unclassified"]).optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 const ApproveBody = z
@@ -182,8 +187,18 @@ export function buildServer(clerk: Clerk) {
   });
 
   app.get("/runs", (request) => {
-    const { batch, ...query } = parse(ListRunsQuery, request.query);
-    return { runs: clerk.runs.list({ ...query, batchId: batch }) };
+    const { batch, type, from, to, ...query } = parse(ListRunsQuery, request.query);
+    // Dates are calendar days where the business is (CLERK_TIMEZONE), both ends included.
+    const tz = clerk.config.timeZone;
+    return {
+      runs: clerk.runs.list({
+        ...query,
+        batchId: batch,
+        documentType: type,
+        createdFrom: from ? startOfDay(from, tz) : undefined,
+        createdBefore: to ? startOfDay(addDays(to, 1), tz) : undefined,
+      }),
+    };
   });
 
   app.post(

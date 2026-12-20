@@ -3,7 +3,7 @@
 
 const list = document.getElementById("run-list");
 const detail = document.getElementById("detail");
-const filter = document.getElementById("filter");
+const filters = document.getElementById("filters");
 let selected = window.location.hash.slice(1) || null;
 
 function h(tag, attrs = {}, ...children) {
@@ -50,7 +50,7 @@ async function getJson(url) {
 
 async function refreshList() {
   const params = new URLSearchParams({ limit: "100" });
-  if (filter.value) params.set("status", filter.value);
+  for (const [key, value] of new FormData(filters)) if (value) params.set(key, String(value));
   const { runs } = await getJson(`/runs?${params}`);
   list.replaceChildren(
     ...runs.map((run) =>
@@ -94,7 +94,12 @@ async function refreshList() {
       ),
     ),
   );
-  if (runs.length === 0) list.append(h("li", { class: "muted" }, h("a", {}, "No runs yet.")));
+  if (runs.length === 0) {
+    const filtered = [...new FormData(filters).values()].some(Boolean);
+    list.append(
+      h("li", { class: "muted" }, h("a", {}, filtered ? "No runs match." : "No runs yet.")),
+    );
+  }
 }
 
 function tiles(run) {
@@ -249,7 +254,8 @@ window.addEventListener("hashchange", () => {
   selected = window.location.hash.slice(1) || null;
   void tick();
 });
-filter.addEventListener("change", () => void refreshList());
+filters.addEventListener("change", () => void refreshList());
+filters.addEventListener("submit", (event) => event.preventDefault());
 
 getJson("/healthz")
   .then((health) => {

@@ -13,16 +13,36 @@
     </header>
     <main class="layout">
       <section class="runs" aria-label="Runs">
-        <div class="runs-head">
-          <label class="muted" for="filter">Status</label>
-          <select id="filter">
-            <option value="">all</option>
-            <option value="awaiting_approval">awaiting approval</option>
-            <option value="running">running</option>
-            <option value="completed">completed</option>
-            <option value="failed">failed</option>
-          </select>
-        </div>
+        <form class="runs-head" id="filters">
+          <label>
+            <span class="muted">Status</span>
+            <select name="status">
+              <option value="">all</option>
+              <option value="awaiting_approval">awaiting approval</option>
+              <option value="running">running</option>
+              <option value="completed">completed</option>
+              <option value="failed">failed</option>
+            </select>
+          </label>
+          <label>
+            <span class="muted">Type</span>
+            <select name="type">
+              <option value="">all</option>
+              <option value="invoice">invoice</option>
+              <option value="support_ticket">support ticket</option>
+              <option value="other">other</option>
+              <option value="unclassified">unclassified</option>
+            </select>
+          </label>
+          <label>
+            <span class="muted">From</span>
+            <input type="date" name="from" />
+          </label>
+          <label>
+            <span class="muted">To</span>
+            <input type="date" name="to" />
+          </label>
+        </form>
         <ol id="run-list" class="run-list"></ol>
       </section>
       <section class="detail" id="detail" aria-live="polite">

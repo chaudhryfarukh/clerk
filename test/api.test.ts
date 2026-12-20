@@ -139,6 +139,44 @@ describe("GET /runs", () => {
     expect((await app.inject({ method: "GET", url: "/runs?limit=0" })).statusCode).toBe(400);
   });
 
+  it("filters by document type and by day in the business time zone", async () => {
+    const { app, runner, clerk } = start();
+    const ids: string[] = [];
+    for (const name of ["invoice-01.txt", "ticket-01-2fa.txt", "invoice-03.txt"]) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/runs",
+        payload: { text: sample(name) },
+      });
+      ids.push(res.json<{ run: Run }>().run.id);
+      await runner.settled(ids.at(-1) ?? "");
+    }
+    // 23:30 on the 19th in UTC is already the 20th in Riyadh (CLERK_TIMEZONE's default).
+    const created = [
+      "2026-12-19T20:30:00.000Z",
+      "2026-12-19T23:30:00.000Z",
+      "2026-12-21T08:00:00.000Z",
+    ];
+    ids.forEach((id, i) => {
+      clerk.db.prepare("UPDATE runs SET created_at = ? WHERE id = ?").run(created[i], id);
+    });
+    const list = async (query: string) =>
+      (await app.inject({ method: "GET", url: `/runs?${query}` }))
+        .json<{ runs: Run[] }>()
+        .runs.map((r) => ids.indexOf(r.id));
+
+    expect(await list("type=invoice")).toEqual([2, 0]);
+    expect(await list("type=support_ticket")).toEqual([1]);
+    expect(await list("from=2026-12-20")).toEqual([2, 1]);
+    expect(await list("to=2026-12-19")).toEqual([0]);
+    expect(await list("from=2026-12-20&to=2026-12-20")).toEqual([1]);
+    expect(await list("type=invoice&from=2026-12-20&to=2026-12-21")).toEqual([2]);
+    expect((await app.inject({ method: "GET", url: "/runs?from=20-12-2026" })).statusCode).toBe(
+      400,
+    );
+    expect((await app.inject({ method: "GET", url: "/runs?type=receipt" })).statusCode).toBe(400);
+  });
+
   it("returns 404 for an unknown run", async () => {
     const { app } = start();
     expect((await app.inject({ method: "GET", url: "/runs/run_nope" })).statusCode).toBe(404);

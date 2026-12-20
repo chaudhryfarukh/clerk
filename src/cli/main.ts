@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { buildServer } from "../api/server.js";
 import { expiry } from "../agent/tools.js";
 import { createClerk, type Clerk } from "../clerk.js";
+import { addDays, isIsoDate, startOfDay } from "../domain/calendar.js";
 import { loadConfig } from "../config.js";
 import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "../errors.js";
 import { ROLES, type Reviewer, type Role } from "../store/reviewers.js";
@@ -18,8 +19,9 @@ commands:
   process <file> [--json]                    triage one document
   batch <file|dir>... [--concurrency <n>]    triage many documents as one batch
   trace <runId> [--json]                     print a run's step-by-step trace
-  runs [--status <s>] [--batch <id>] [--limit <n>]
-                                             list recent runs
+  runs [--status <s>] [--type <t>] [--batch <id>]
+       [--from <date>] [--to <date>] [--limit <n>]
+                                             list recent runs; dates are days in CLERK_TIMEZONE
   approve <runId> [--note <text>]            needs CLERK_REVIEWER_TOKEN
   reject <runId> --reason <text>             needs CLERK_REVIEWER_TOKEN
   retry <runId>                              continue a run that failed part-way
@@ -174,7 +176,18 @@ async function run(clerk: Clerk, positionals: string[], values: Options): Promis
       const limit = Number(values.limit);
       if (!Number.isInteger(limit) || limit < 1)
         throw new UsageError("--limit must be a positive integer");
-      const filter = { status: values.status as RunStatus | undefined, batchId: values.batch };
+      for (const date of [values.from, values.to]) {
+        if (date !== undefined && !isIsoDate(date))
+          throw new UsageError("--from and --to take a date in YYYY-MM-DD form");
+      }
+      const tz = clerk.config.timeZone;
+      const filter = {
+        status: values.status as RunStatus | undefined,
+        batchId: values.batch,
+        documentType: values.type,
+        createdFrom: values.from ? startOfDay(values.from, tz) : undefined,
+        createdBefore: values.to ? startOfDay(addDays(values.to, 1), tz) : undefined,
+      };
       for (const r of clerk.runs.list({ ...filter, limit })) {
         const flags = [
           r.blockedCalls ? `${String(r.blockedCalls)} blocked` : "",
@@ -238,6 +251,9 @@ const OPTIONS = {
   role: { type: "string" },
   concurrency: { type: "string" },
   batch: { type: "string" },
+  type: { type: "string" },
+  from: { type: "string" },
+  to: { type: "string" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
 
