@@ -1,0 +1,101 @@
+import { Agent, initialState } from "./agent/loop.js";
+import type { Approval } from "./agent/tools.js";
+import type { Config } from "./config.js";
+import { ConflictError, NotFoundError } from "./errors.js";
+import { createLogger, type Logger } from "./log.js";
+import { AnthropicModel } from "./model/anthropic.js";
+import type { ModelClient } from "./model/client.js";
+import { ScriptedModel } from "./model/scripted.js";
+import { BusinessStore, newId } from "./store/business.js";
+import { openDb, type Db } from "./store/db.js";
+import { RunStore, sha256, type Run } from "./store/runs.js";
+import { seedIfEmpty } from "./store/seed.js";
+
+export interface Clerk {
+  config: Config;
+  log: Logger;
+  db: Db;
+  business: BusinessStore;
+  runs: RunStore;
+  model: ModelClient;
+  agent: Agent;
+  /** Records a new run, or returns the existing one for a repeated idempotency key. */
+  submit(params: { document: string; sourceName: string | null; idempotencyKey: string | null }): {
+    run: Run;
+    created: boolean;
+  };
+  /** Claims a paused run for a reviewer's decision. Throws if it is not awaiting approval. */
+  claim(runId: string): void;
+  close(): void;
+}
+
+export function createModel(config: Config): ModelClient {
+  return config.provider === "anthropic" ? new AnthropicModel(config) : new ScriptedModel();
+}
+
+export function createClerk(
+  config: Config,
+  overrides: { model?: ModelClient; now?: () => Date; log?: Logger } = {},
+): Clerk {
+  const log = overrides.log ?? createLogger(config.logLevel);
+  const now = overrides.now ?? (() => new Date());
+  const db = openDb(config.dbPath);
+  seedIfEmpty(db, now());
+  const business = new BusinessStore(db);
+  const runs = new RunStore(db);
+  const model = overrides.model ?? createModel(config);
+  const agent = new Agent({
+    model,
+    business,
+    runs,
+    budget: config.budget,
+    timeZone: config.timeZone,
+    log,
+    now,
+  });
+
+  return {
+    config,
+    log,
+    db,
+    business,
+    runs,
+    model,
+    agent,
+    submit({ document, sourceName, idempotencyKey }) {
+      if (idempotencyKey) {
+        const existing = runs.findByIdempotencyKey(idempotencyKey);
+        if (existing) {
+          if (existing.documentSha256 !== sha256(document)) {
+            throw new ConflictError("idempotency key was already used for a different document");
+          }
+          return { run: existing, created: false };
+        }
+      }
+      const run = runs.create({
+        id: newId("run"),
+        document,
+        sourceName,
+        idempotencyKey,
+        model: model.model,
+        state: initialState(document, sourceName, agent.today()),
+      });
+      log.info({ runId: run.id, sourceName }, "run created");
+      return { run, created: true };
+    },
+    claim(runId) {
+      const run = runs.get(runId);
+      if (!run) throw new NotFoundError(`run ${runId} not found`);
+      if (!runs.claimForResume(runId)) {
+        throw new ConflictError(
+          `run ${runId} is ${runs.mustGet(runId).status}, not awaiting_approval`,
+        );
+      }
+    },
+    close() {
+      db.close();
+    },
+  };
+}
+
+export type { Approval };

@@ -1,0 +1,421 @@
+import { localDate } from "../domain/calendar.js";
+import type { Logger } from "../log.js";
+import type {
+  ContentBlock,
+  Message,
+  MessageParam,
+  ModelClient,
+  TextBlockParam,
+  ToolResultBlockParam,
+  ToolUseBlock,
+} from "../model/client.js";
+import { totalTokens, usageOf } from "../model/pricing.js";
+import type { BusinessStore } from "../store/business.js";
+import type { Run, RunStore } from "../store/runs.js";
+import { evaluate, type Decision } from "./policy.js";
+import { firstMessage, SYSTEM_PROMPT } from "./prompt.js";
+import {
+  findTool,
+  TOOL_DEFINITIONS,
+  TOOLS,
+  ToolError,
+  type AgentTool,
+  type Approval,
+  type ToolContext,
+} from "./tools.js";
+
+export interface Budget {
+  maxSteps: number;
+  maxTokens: number;
+  timeoutMs: number;
+}
+
+export interface AgentDeps {
+  model: ModelClient;
+  business: BusinessStore;
+  runs: RunStore;
+  budget: Budget;
+  timeZone: string;
+  log: Logger;
+  now?: () => Date;
+}
+
+interface WaitingCall {
+  id: string;
+  name: string;
+  input: unknown;
+  decision: Decision;
+}
+
+/** A turn whose tool calls are partly resolved, held while a human decides the rest. */
+interface PendingTurn {
+  order: string[];
+  results: Record<string, ToolResultBlockParam>;
+  waiting: WaitingCall[];
+}
+
+/**
+ * Everything needed to continue a run. The message history is kept exactly as the
+ * model returned it (thinking blocks included); editing it would invalidate the
+ * model's earlier reasoning.
+ */
+export interface RunState {
+  messages: MessageParam[];
+  pending: PendingTurn | null;
+}
+
+export function initialState(document: string, sourceName: string | null, today: string): RunState {
+  return {
+    messages: [{ role: "user", content: firstMessage(document, sourceName, today) }],
+    pending: null,
+  };
+}
+
+function errorResult(id: string, text: string): ToolResultBlockParam {
+  return { type: "tool_result", tool_use_id: id, content: text, is_error: true };
+}
+
+function traceContent(content: ContentBlock[]): unknown[] {
+  return content.map((block) => {
+    switch (block.type) {
+      case "text":
+        return { type: "text", text: block.text };
+      case "tool_use":
+        return { type: "tool_use", id: block.id, name: block.name, input: block.input };
+      case "thinking":
+        // Signatures are opaque and the text is empty unless display is enabled.
+        return { type: "thinking", chars: block.thinking.length };
+      default:
+        return { type: block.type };
+    }
+  });
+}
+
+function finalText(message: Message): string {
+  return message.content
+    .filter((b) => b.type === "text")
+    .map((b) => b.text)
+    .join("\n")
+    .trim();
+}
+
+export class Agent {
+  private readonly now: () => Date;
+
+  constructor(private readonly deps: AgentDeps) {
+    this.now = deps.now ?? (() => new Date());
+  }
+
+  today(): string {
+    return localDate(this.now(), this.deps.timeZone);
+  }
+
+  /** Runs from the persisted state until the run completes, fails or pauses for approval. */
+  async run(runId: string, signal?: AbortSignal): Promise<Run> {
+    return this.guard(runId, () =>
+      this.loop(runId, this.deps.runs.loadState(runId) as RunState, signal),
+    );
+  }
+
+  /**
+   * Applies a reviewer's decision to a paused run and continues it. The caller must
+   * have claimed the run with RunStore.claimForResume first.
+   */
+  async resume(runId: string, approval: Approval, signal?: AbortSignal): Promise<Run> {
+    return this.guard(runId, () => {
+      const state = this.deps.runs.loadState(runId) as RunState;
+      const pending = state.pending;
+      if (!pending) throw new Error(`run ${runId} has no pending tool calls`);
+
+      this.deps.runs.appendStep(runId, {
+        kind: "approval",
+        name: approval.approved ? "approved" : "rejected",
+        status: approval.approved ? "approved" : "rejected",
+        input: { reviewer: approval.reviewer, note: approval.note },
+        output: { calls: pending.waiting.map((c) => c.name) },
+        latencyMs: 0,
+        startedAt: this.now(),
+      });
+
+      for (const call of pending.waiting) {
+        pending.results[call.id] = this.resolve(runId, call, approval);
+      }
+
+      // Reviewer words travel as user text after the results, never inside a tool_result.
+      const content: (ToolResultBlockParam | TextBlockParam)[] = pending.order.map(
+        (id) => pending.results[id] ?? errorResult(id, "no result recorded"),
+      );
+      if (approval.note) {
+        content.push({
+          type: "text",
+          text: `Note from reviewer ${approval.reviewer}: ${approval.note}`,
+        });
+      }
+      state.messages.push({ role: "user", content });
+      state.pending = null;
+      this.deps.log.info({ runId, approved: approval.approved }, "run resumed");
+      return this.loop(runId, state, signal);
+    });
+  }
+
+  private async guard(runId: string, body: () => Promise<Run>): Promise<Run> {
+    try {
+      return await body();
+    } catch (err) {
+      // Expected failures are handled inside the loop; this is for bugs and broken storage.
+      this.deps.log.error({ runId, err }, "run crashed");
+      const run = this.deps.runs.get(runId);
+      if (run && (run.status === "running" || run.status === "awaiting_approval")) {
+        this.deps.runs.finish(
+          runId,
+          { status: "failed", reason: "internal_error", detail: (err as Error).message },
+          run.activeMs,
+        );
+      }
+      return this.deps.runs.mustGet(runId);
+    }
+  }
+
+  private async loop(runId: string, state: RunState, signal?: AbortSignal): Promise<Run> {
+    const { runs, budget, model, log } = this.deps;
+    const run = runs.mustGet(runId);
+    const segmentStart = performance.now();
+    const activeMs = () => Math.round(run.activeMs + performance.now() - segmentStart);
+    let modelCalls = run.modelCalls;
+    let tokens = totalTokens(run);
+
+    const fail = (reason: string, detail: string): Run => {
+      runs.finish(runId, { status: "failed", reason, detail }, activeMs());
+      log.warn({ runId, reason }, "run failed");
+      return runs.mustGet(runId);
+    };
+
+    for (;;) {
+      if (modelCalls >= budget.maxSteps) {
+        return fail("step_budget", `stopped after ${modelCalls} model calls`);
+      }
+      if (tokens >= budget.maxTokens) {
+        return fail("token_budget", `used ${tokens} of ${budget.maxTokens} tokens`);
+      }
+      const remaining = budget.timeoutMs - activeMs();
+      if (remaining <= 0) return fail("timeout", `exceeded ${budget.timeoutMs} ms of run time`);
+
+      const deadline = AbortSignal.timeout(remaining);
+      const callSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const startedAt = this.now();
+      const t0 = performance.now();
+      let message: Message;
+      try {
+        message = await model.createMessage(
+          { system: SYSTEM_PROMPT, messages: state.messages, tools: TOOL_DEFINITIONS },
+          callSignal,
+        );
+      } catch (err) {
+        runs.appendStep(runId, {
+          kind: "model",
+          name: model.model,
+          status: "error",
+          input: { messages: state.messages.length },
+          output: { error: (err as Error).message },
+          latencyMs: performance.now() - t0,
+          startedAt,
+        });
+        if (signal?.aborted) return fail("interrupted", "shutting down");
+        if (deadline.aborted) return fail("timeout", `exceeded ${budget.timeoutMs} ms of run time`);
+        return fail("model_error", (err as Error).message);
+      }
+
+      const usage = usageOf(message);
+      modelCalls++;
+      tokens += totalTokens(usage);
+      runs.appendStep(runId, {
+        kind: "model",
+        name: message.model,
+        status: message.stop_reason ?? "unknown",
+        input: { messages: state.messages.length },
+        output: { content: traceContent(message.content) },
+        latencyMs: performance.now() - t0,
+        usage,
+        startedAt,
+      });
+      state.messages.push({ role: "assistant", content: message.content });
+
+      switch (message.stop_reason) {
+        case "tool_use":
+          break;
+        case "pause_turn":
+          continue;
+        case "end_turn":
+        case "stop_sequence": {
+          const summary = finalText(message) || "(no summary)";
+          runs.finish(runId, { status: "completed", summary }, activeMs());
+          log.info({ runId, modelCalls }, "run completed");
+          return runs.mustGet(runId);
+        }
+        case "refusal":
+          return fail("refusal", message.stop_details?.category ?? "declined by the model");
+        case "max_tokens":
+          return fail("max_tokens", "response was cut off at max_tokens");
+        default:
+          return fail("unexpected_stop", String(message.stop_reason));
+      }
+
+      const uses = message.content.filter((b): b is ToolUseBlock => b.type === "tool_use");
+      const turn: PendingTurn = { order: uses.map((u) => u.id), results: {}, waiting: [] };
+      // Sequential on purpose: tools write to the same database and later calls in a
+      // turn may depend on earlier ones.
+      for (const use of uses) {
+        const outcome = this.dispatch(runId, use);
+        if ("tool_use_id" in outcome) turn.results[use.id] = outcome;
+        else turn.waiting.push(outcome);
+      }
+
+      if (turn.waiting.length > 0) {
+        state.pending = turn;
+        runs.pause(runId, state, activeMs());
+        log.info({ runId, tools: turn.waiting.map((w) => w.name) }, "run awaiting approval");
+        return runs.mustGet(runId);
+      }
+      state.messages.push({
+        role: "user",
+        content: turn.order.map((id) => turn.results[id] ?? errorResult(id, "no result recorded")),
+      });
+    }
+  }
+
+  private context(runId: string, approval: Approval | null): ToolContext {
+    return {
+      runId,
+      business: this.deps.business,
+      runs: this.deps.runs,
+      now: this.now(),
+      timeZone: this.deps.timeZone,
+      approval,
+    };
+  }
+
+  private dispatch(runId: string, use: ToolUseBlock): ToolResultBlockParam | WaitingCall {
+    const trace = (status: string, output: unknown, policy?: Decision) => {
+      this.deps.runs.appendStep(runId, {
+        kind: "tool",
+        name: use.name,
+        status,
+        input: use.input,
+        output,
+        policy,
+        latencyMs: 0,
+        startedAt: this.now(),
+      });
+    };
+
+    const tool = findTool(use.name);
+    if (!tool) {
+      const message = `unknown tool "${use.name}"; available: ${TOOLS.map((t) => t.name).join(", ")}`;
+      trace("invalid", { error: message });
+      return errorResult(use.id, message);
+    }
+    const parsed = tool.parse(use.input);
+    if (!parsed.ok) {
+      trace("invalid", { error: parsed.error });
+      return errorResult(use.id, `invalid input for ${tool.name}:\n${parsed.error}`);
+    }
+
+    const decision = evaluate(tool.name, parsed.value, {
+      business: this.deps.business,
+      today: this.today(),
+    });
+    if (decision.effect === "deny") {
+      trace("blocked", null, decision);
+      return errorResult(use.id, blockedMessage(decision));
+    }
+    if (decision.effect === "require_approval") {
+      trace("awaiting_approval", null, decision);
+      return { id: use.id, name: tool.name, input: parsed.value, decision };
+    }
+    return this.execute(runId, use.id, tool, parsed.value, null, decision);
+  }
+
+  private resolve(runId: string, call: WaitingCall, approval: Approval): ToolResultBlockParam {
+    const tool = findTool(call.name);
+    if (!tool) throw new Error(`tool ${call.name} disappeared while the run was paused`);
+
+    // An approval request is answered either way; the decision is its result.
+    if (tool.name === "request_human_approval") {
+      return this.execute(runId, call.id, tool, call.input, approval, call.decision);
+    }
+    if (!approval.approved) {
+      this.deps.runs.appendStep(runId, {
+        kind: "tool",
+        name: tool.name,
+        status: "rejected",
+        input: call.input,
+        output: null,
+        policy: call.decision,
+        latencyMs: 0,
+        startedAt: this.now(),
+      });
+      return errorResult(
+        call.id,
+        `Not executed: reviewer ${approval.reviewer} rejected this call.`,
+      );
+    }
+    // Approval satisfies the holds, not the blocks. Something may have changed while the
+    // run waited (another run paid the same invoice), so the deny rules run again.
+    const decision = evaluate(tool.name, call.input, {
+      business: this.deps.business,
+      today: this.today(),
+    });
+    if (decision.effect === "deny") {
+      this.deps.runs.appendStep(runId, {
+        kind: "tool",
+        name: tool.name,
+        status: "blocked",
+        input: call.input,
+        output: null,
+        policy: decision,
+        latencyMs: 0,
+        startedAt: this.now(),
+      });
+      return errorResult(call.id, blockedMessage(decision));
+    }
+    return this.execute(runId, call.id, tool, call.input, approval, decision);
+  }
+
+  private execute(
+    runId: string,
+    useId: string,
+    tool: AgentTool,
+    input: unknown,
+    approval: Approval | null,
+    decision: Decision,
+  ): ToolResultBlockParam {
+    const startedAt = this.now();
+    const t0 = performance.now();
+    let output: unknown;
+    let result: ToolResultBlockParam;
+    try {
+      output = tool.run(input, this.context(runId, approval));
+      result = { type: "tool_result", tool_use_id: useId, content: JSON.stringify(output) };
+    } catch (err) {
+      if (!(err instanceof ToolError)) throw err;
+      output = { error: err.message };
+      result = errorResult(useId, err.message);
+    }
+    this.deps.runs.appendStep(runId, {
+      kind: "tool",
+      name: tool.name,
+      status: result.is_error ? "error" : "ok",
+      input,
+      output,
+      policy: decision.hits.length > 0 || approval ? { ...decision, approval } : undefined,
+      latencyMs: performance.now() - t0,
+      startedAt,
+    });
+    return result;
+  }
+}
+
+function blockedMessage(decision: Decision): string {
+  const reasons = decision.hits.map((h) => `${h.rule}: ${h.reason}`).join("\n");
+  return `Blocked by policy; nothing was executed.\n${reasons}`;
+}
