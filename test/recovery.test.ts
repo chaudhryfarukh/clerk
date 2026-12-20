@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Agent } from "../src/agent/loop.js";
 import type { Clerk } from "../src/clerk.js";
-import type { Message, ModelClient } from "../src/model/client.js";
+import { ModelUnavailableError, type Message, type ModelClient } from "../src/model/client.js";
 import { ScriptedModel } from "../src/model/scripted.js";
 import {
   done,
@@ -223,6 +223,40 @@ describe("retrying failed runs", () => {
     expect(finished).toMatchObject({ status: "completed", failureReason: null, retryable: false });
     expect(finished.modelCalls).toBe(5);
     expect(clerk.business.findPayment("V-1001", "AMS-2026-0587")).toBeDefined();
+  });
+
+  it("keeps a run whose model stayed unavailable and continues it later", async () => {
+    const scripted = new ScriptedModel("claude-sonnet-5-5");
+    let calls = 0;
+    // What reaches the loop once the SDK has used up its own retries on a 529.
+    const overloadedOnThirdCall: ModelClient = {
+      model: scripted.model,
+      standInFor: scripted.standInFor,
+      createMessage: (req, signal) =>
+        ++calls === 3
+          ? Promise.reject(new ModelUnavailableError("529 Overloaded"))
+          : scripted.createMessage(req, signal),
+    };
+    const clerk = testClerk({ model: overloadedOnThirdCall });
+    const { run } = clerk.submit({
+      document: sample("invoice-03.txt"),
+      sourceName: null,
+      idempotencyKey: null,
+    });
+
+    const failed = await clerk.agent.run(run.id);
+    expect(failed).toMatchObject({
+      status: "failed",
+      failureReason: "model_unavailable",
+      failureDetail: "529 Overloaded",
+      retryable: true,
+      modelCalls: 2,
+    });
+
+    clerk.claimRetry(run.id);
+    const finished = await clerk.agent.run(run.id);
+    expect(finished).toMatchObject({ status: "completed", modelCalls: 5 });
+    expect(clerk.business.findPayment("V-1004", "HBF-30418")).toBeDefined();
   });
 
   it("refuses runs that finished or failed for good", async () => {

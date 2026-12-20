@@ -31,9 +31,9 @@ export interface Clerk {
   close(): void;
 }
 
-export function createModel(config: Config): ModelClient {
+export function createModel(config: Config, log?: Logger): ModelClient {
   return config.provider === "anthropic"
-    ? new AnthropicModel(config)
+    ? new AnthropicModel(config, log)
     : new ScriptedModel(config.model);
 }
 
@@ -47,7 +47,7 @@ export function createClerk(
   seedIfEmpty(db, now());
   const business = new BusinessStore(db);
   const runs = new RunStore(db);
-  const model = overrides.model ?? createModel(config);
+  const model = overrides.model ?? createModel(config, log);
   const agent = new Agent({
     model,
     business,

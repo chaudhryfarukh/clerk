@@ -1,13 +1,14 @@
 import { localDate } from "../domain/calendar.js";
 import type { Logger } from "../log.js";
-import type {
-  ContentBlock,
-  Message,
-  MessageParam,
-  ModelClient,
-  TextBlockParam,
-  ToolResultBlockParam,
-  ToolUseBlock,
+import {
+  ModelUnavailableError,
+  type ContentBlock,
+  type Message,
+  type MessageParam,
+  type ModelClient,
+  type TextBlockParam,
+  type ToolResultBlockParam,
+  type ToolUseBlock,
 } from "../model/client.js";
 import { totalTokens, usageOf } from "../model/pricing.js";
 import type { BusinessStore } from "../store/business.js";
@@ -258,6 +259,9 @@ export class Agent {
         });
         if (signal?.aborted) return fail("interrupted", "shutting down", true);
         if (deadline.aborted) return fail("timeout", `exceeded ${budget.timeoutMs} ms of run time`);
+        if (err instanceof ModelUnavailableError) {
+          return fail("model_unavailable", err.message, true);
+        }
         return fail("model_error", (err as Error).message);
       }
 

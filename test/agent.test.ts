@@ -363,17 +363,18 @@ describe("agent loop edge cases", () => {
     });
   });
 
-  it("fails with the model error when the API call throws", async () => {
+  it("fails for good when the API rejects the request", async () => {
     const broken: ModelClient = {
       model: "claude-sonnet-5-5",
-      createMessage: () => Promise.reject(new Error("529 overloaded")),
+      createMessage: () => Promise.reject(new Error("400 tools.3.input_schema: invalid")),
     };
     const clerk = testClerk({ model: broken });
     const run = await process(clerk, "doc");
     expect(run).toMatchObject({
       status: "failed",
       failureReason: "model_error",
-      failureDetail: "529 overloaded",
+      failureDetail: "400 tools.3.input_schema: invalid",
+      retryable: false,
     });
   });
 

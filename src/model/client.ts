@@ -26,3 +26,10 @@ export interface ModelClient {
   readonly standInFor?: string;
   createMessage(request: ModelRequest, signal: AbortSignal): Promise<Message>;
 }
+
+/**
+ * The model could not answer for a reason that may pass: a rate limit, overload, a server
+ * error or a lost connection, still failing after the client's own retries. Runs keep
+ * their checkpoint on this error so they can be retried later.
+ */
+export class ModelUnavailableError extends Error {}
