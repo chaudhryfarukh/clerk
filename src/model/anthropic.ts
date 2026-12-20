@@ -31,8 +31,8 @@ export class AnthropicModel implements ModelClient {
         // Tools and system prompt are identical on every turn, so each loop
         // iteration reads the previous prefix from cache.
         cache_control: { type: "ephemeral" },
-        // On a policy decline, let the API retry on the model's default fallback
-        // instead of failing the run. Models without fallbacks ignore "default".
+        // When a safety classifier declines, the API retries on a fallback model chosen
+        // by refusal category instead of ending the run with stop_reason "refusal".
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
       },
