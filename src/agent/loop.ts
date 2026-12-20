@@ -267,6 +267,7 @@ export class Agent {
       }
       const remaining = budget.timeoutMs - activeMs();
       if (remaining <= 0) return fail("timeout", `exceeded ${budget.timeoutMs} ms of run time`);
+      if (signal?.aborted) return fail("interrupted", "shutting down", true);
 
       const deadline = AbortSignal.timeout(remaining);
       const callSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;

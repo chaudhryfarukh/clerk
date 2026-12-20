@@ -112,7 +112,7 @@ With `CLERK_PROVIDER=auto` (the default) clerk uses Claude whenever `ANTHROPIC_A
 | `GET /reviewers`                | admin token                                  | 200 list (never tokens); 403 for non-admins                                                  |
 | `POST /reviewers`               | `{"name", "role"?}`, admin token             | 201 with the new token, shown once; 409 if the name is taken                                 |
 | `POST /reviewers/:name/disable` | admin token                                  | 200; the reviewer's token stops working at once                                              |
-| `GET /healthz`                  |                                              | 200 with model, the model a stand-in imitates, and active run count                          |
+| `GET /healthz`                  |                                              | 200 with model, the model a stand-in imitates, and active and queued run counts              |
 
 ```bash
 curl -s -F file=@samples/invoice-04-ar.txt localhost:3000/runs
@@ -121,7 +121,7 @@ curl -s -X POST localhost:3000/runs/<id>/approve -H "authorization: Bearer $CLER
   -H 'content-type: application/json' -d '{"note": "Confirmed by phone"}'
 ```
 
-Runs execute in the background of the API process; poll `GET /runs/:id` or watch the dashboard. Approve and reject always take a reviewer's token (`Authorization: Bearer clerk_...`) and record that reviewer; a name in the body is rejected. If `CLERK_API_TOKEN` is set, `POST /runs` and retries need it or any reviewer's token.
+Runs execute in the background of the API process, at most `CLERK_MAX_CONCURRENT_RUNS` (default 4) at a time so a burst of uploads cannot open hundreds of model requests at once; the rest wait in arrival order. Poll `GET /runs/:id` or watch the dashboard. Approve and reject always take a reviewer's token (`Authorization: Bearer clerk_...`) and record that reviewer; a name in the body is rejected. If `CLERK_API_TOKEN` is set, `POST /runs` and retries need it or any reviewer's token.
 
 A run waits for a decision for `CLERK_APPROVAL_TTL_HOURS` (default 72; `0` waits forever). After that `clerk serve` rejects the held calls itself, checking once a minute, with `system:expiry` as the reviewer and a `run.decided` event whose decision is `expired`; the agent then routes the document to a team as it would after any rejection. Without a server, `clerk expire` does the same sweep, for cron. Expiry and a reviewer's decision take the same atomic claim, so a run is decided once.
 

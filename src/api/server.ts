@@ -126,6 +126,7 @@ export function buildServer(clerk: Clerk) {
     model: clerk.model.model,
     stand_in_for: clerk.model.standInFor ?? null,
     active_runs: runner.active,
+    queued_runs: runner.queued,
   }));
 
   app.post("/runs", { preHandler: requireToken }, async (request, reply) => {

@@ -12,6 +12,7 @@ const schema = z.object({
   CLERK_MODEL_MAX_RETRIES: z.coerce.number().int().min(0).default(3),
   CLERK_TIMEZONE: z.string().default("Asia/Riyadh"),
   CLERK_APPROVAL_TTL_HOURS: z.coerce.number().min(0).default(72),
+  CLERK_MAX_CONCURRENT_RUNS: z.coerce.number().int().min(1).max(64).default(4),
   CLERK_API_TOKEN: z.string().min(16, "CLERK_API_TOKEN must be at least 16 characters").optional(),
   CLERK_WEBHOOK_URL: z.url({ protocol: /^https?$/ }).optional(),
   CLERK_WEBHOOK_SECRET: z
@@ -38,6 +39,8 @@ export interface Config {
   timeZone: string;
   /** How long a run may wait for a decision before it is rejected; null means forever. */
   approvalTtlMs: number | null;
+  /** Runs the API process executes at once; the rest wait their turn. */
+  maxConcurrentRuns: number;
   apiToken: string | undefined;
   webhook: { url: string; secret: string } | null;
   host: string;
@@ -76,6 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     timeZone: e.CLERK_TIMEZONE,
     approvalTtlMs:
       e.CLERK_APPROVAL_TTL_HOURS === 0 ? null : Math.round(e.CLERK_APPROVAL_TTL_HOURS * 3_600_000),
+    maxConcurrentRuns: e.CLERK_MAX_CONCURRENT_RUNS,
     apiToken: e.CLERK_API_TOKEN,
     webhook:
       e.CLERK_WEBHOOK_URL && e.CLERK_WEBHOOK_SECRET
