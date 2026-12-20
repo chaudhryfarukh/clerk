@@ -1,11 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { daysBetween, isIsoDate, localDate, nextBusinessDay } from "../src/domain/calendar.js";
+import {
+  daysBetween,
+  isIsoDate,
+  localDate,
+  nextBusinessDay,
+  startOfDay,
+} from "../src/domain/calendar.js";
 
 describe("calendar", () => {
   it("validates ISO dates strictly", () => {
     expect(isIsoDate("2026-02-28")).toBe(true);
     expect(isIsoDate("2026-02-30")).toBe(false);
     expect(isIsoDate("2026-2-3")).toBe(false);
+  });
+
+  it("finds the instant a day starts in a time zone", () => {
+    expect(startOfDay("2026-12-20", "Asia/Riyadh").toISOString()).toBe("2026-12-19T21:00:00.000Z");
+    expect(startOfDay("2026-12-20", "America/Toronto").toISOString()).toBe(
+      "2026-12-20T05:00:00.000Z",
+    );
+    // Summer time: London is an hour ahead of UTC in July.
+    expect(startOfDay("2026-07-01", "Europe/London").toISOString()).toBe(
+      "2026-06-30T23:00:00.000Z",
+    );
+    expect(startOfDay("2026-12-20", "UTC").toISOString()).toBe("2026-12-20T00:00:00.000Z");
   });
 
   it("computes the local date across the UTC day boundary", () => {

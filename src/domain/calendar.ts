@@ -25,6 +25,33 @@ export function localDate(instant: Date, timeZone: string): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+/** The instant a calendar day starts in a time zone, e.g. 2026-12-20 in Riyadh is 21:00Z on the 19th. */
+export function startOfDay(date: string, timeZone: string): Date {
+  const guess = new Date(`${date}T00:00:00Z`);
+  // The zone's offset at the guessed instant; correct for every zone that does not
+  // change its clocks within a few hours of midnight, which covers the ones clerk uses.
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(guess);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const local = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour"),
+    get("minute"),
+    get("second"),
+  );
+  return new Date(guess.getTime() - (local - guess.getTime()));
+}
+
 export function addDays(date: string, days: number): string {
   const t = new Date(`${date}T00:00:00Z`).getTime() + days * DAY_MS;
   return new Date(t).toISOString().slice(0, 10);

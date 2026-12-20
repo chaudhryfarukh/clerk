@@ -107,7 +107,7 @@ With `CLERK_PROVIDER=auto` (the default) clerk uses Claude whenever `ANTHROPIC_A
 | Method and path                 | Body                                                           | Responses                                                                                    |
 | ------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `POST /runs`                    | `{"text", "source_name"?}` or multipart file                   | 202 new run; 200 same `Idempotency-Key` and document; 409 same key, other document; 413; 415 |
-| `GET /runs`                     | `?status=&batch=&limit=`                                       | 200 list, newest first                                                                       |
+| `GET /runs`                     | `?status=&type=&from=&to=&batch=&limit=`                       | 200 list, newest first; `from` and `to` are days in `CLERK_TIMEZONE`, both included          |
 | `GET /runs/:id`                 |                                                                | 200 run and steps; 404                                                                       |
 | `POST /batches`                 | `{"documents": [{"text", "source_name"?}]}` or multipart files | 202 one run per document, up to 100; 200 same `Idempotency-Key` and documents; 409           |
 | `GET /batches/:id`              |                                                                | 200 batch, summary (counts by status and type, tokens, cost) and runs in submission order    |
@@ -186,7 +186,7 @@ model calls 4  tokens 11,158 in / 248 out  est. cost $0.0248 at claude-sonnet-5-
 summary Invoice CFS-INV-11872 from CREEKLINE FACILITY SERVICES LLC for AED 19,425.00 passed the VAT check and vendor lookup. Payment pay_mxvvvdvz63364edb is scheduled for 2026-12-31, approved by maha.alharbi. Nothing else needs doing.
 ```
 
-The same steps, with full inputs and outputs, are in `GET /runs/:id` and the dashboard. Runs that end `completed` can still have had a call blocked by policy or rejected by a reviewer; the dashboard list and `clerk runs` mark those. Emails, phone numbers and IBANs are redacted before a step is written.
+The same steps, with full inputs and outputs, are in `GET /runs/:id` and the dashboard. Runs that end `completed` can still have had a call blocked by policy or rejected by a reviewer; the dashboard list and `clerk runs` mark those. Both filter by status, document type and day (`clerk runs --type invoice --from 2026-12-01`). Emails, phone numbers and IBANs are redacted before a step is written.
 
 ## Evals
 

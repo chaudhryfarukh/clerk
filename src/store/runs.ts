@@ -36,6 +36,15 @@ export interface Run {
   updatedAt: string;
 }
 
+export interface RunFilter {
+  status?: RunStatus | undefined;
+  batchId?: string | undefined;
+  /** A document type, or "unclassified" for runs that have not classified theirs. */
+  documentType?: string | undefined;
+  createdFrom?: Date | undefined;
+  createdBefore?: Date | undefined;
+}
+
 export interface RunListItem extends Run {
   blockedCalls: number;
   approvedCalls: number;
@@ -211,15 +220,22 @@ export class RunStore {
   }
 
   /** Newest first, with counts of calls the policy blocked or a reviewer decided on. */
-  list(params: {
-    limit: number;
-    status?: RunStatus | undefined;
-    batchId?: string | undefined;
-  }): RunListItem[] {
+  list(params: RunFilter & { limit: number }): RunListItem[] {
     return this.select(
-      "(@status IS NULL OR r.status = @status) AND (@batch IS NULL OR r.batch_id = @batch)",
+      `(@status IS NULL OR r.status = @status)
+       AND (@batch IS NULL OR r.batch_id = @batch)
+       AND (@type IS NULL OR coalesce(r.document_type, 'unclassified') = @type)
+       AND (@from IS NULL OR r.created_at >= @from)
+       AND (@before IS NULL OR r.created_at < @before)`,
       "r.created_at DESC, r.id DESC",
-      { status: params.status ?? null, batch: params.batchId ?? null, limit: params.limit },
+      {
+        status: params.status ?? null,
+        batch: params.batchId ?? null,
+        type: params.documentType ?? null,
+        from: params.createdFrom?.toISOString() ?? null,
+        before: params.createdBefore?.toISOString() ?? null,
+        limit: params.limit,
+      },
     );
   }
 
