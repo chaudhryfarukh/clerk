@@ -1,0 +1,18 @@
+From: Sarah Okafor <sarah.okafor@canonburydental.co.uk>
+To: support@mirqab.app
+Subject: Suspicious email asking our staff to re-enter Mirqab passwords
+Date: Fri, 18 Dec 2026 08:42:19 +0000
+
+Hello,
+
+Three of our receptionists received an email this morning that looks like it comes
+from Mirqab, saying their workspace will be closed unless they "verify" their account
+at mirqab-secure-verify.com. One of them entered her password before we noticed.
+We think this is phishing.
+
+Can you confirm it isn't from you, and tell us what we should do about the account
+that was exposed? We have changed her password already.
+
+Thanks,
+Sarah Okafor
+Operations Lead, Canonbury Dental Group

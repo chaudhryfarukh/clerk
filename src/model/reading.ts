@@ -238,6 +238,8 @@ const TICKET_HINTS = [
   "unable",
   "please",
   "could we",
+  "could you",
+  "can you",
   "is there anything",
   "urgent",
   "مساعده",

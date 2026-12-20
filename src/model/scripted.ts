@@ -104,11 +104,15 @@ function nextInvoiceStep(document: string, calls: Call[]): Action {
   const fields: InvoiceFields = readInvoice(document);
   const extracted = lastOf(calls, "extract_invoice_fields");
   const routed = lastOf(calls, "route_to_team");
-  const label = `Invoice ${fields.invoiceNumber ?? "(no number)"} from ${fields.vendorName ?? "unknown vendor"}`;
+  const credit = fields.kind === "credit_note";
+  const label = `${credit ? "Credit note" : "Invoice"} ${fields.invoiceNumber ?? "(no number)"} from ${fields.vendorName ?? "unknown vendor"}`;
 
   const route = (subjectType: string, subjectId: string | null, reason: string): Action =>
     routed
-      ? { kind: "final", text: `${label} was not paid. ${reason} It is with accounts payable.` }
+      ? {
+          kind: "final",
+          text: `${label} ${credit ? "is a credit, not a bill" : "was not paid"}. ${reason} It is with accounts payable.`,
+        }
       : tool("route_to_team", {
           team: "accounts_payable",
           subject_type: subjectType,
@@ -147,11 +151,11 @@ function nextInvoiceStep(document: string, calls: Call[]): Action {
     );
   }
   const invoiceId = extracted.result.invoice_id as string;
-  if (fields.kind === "credit_note") {
+  if (credit) {
     return route(
       "invoice",
       invoiceId,
-      `Credit note ${fields.invoiceNumber ?? ""} for ${String(extracted.result.total)} is a credit, not a bill; apply it to the vendor's account.`,
+      `Apply the ${String(extracted.result.total)} credit to the vendor's account.`,
     );
   }
 
@@ -201,11 +205,13 @@ function nextInvoiceStep(document: string, calls: Call[]): Action {
     return route("invoice", invoiceId, `Payment was not scheduled: ${reason}`);
   }
   const approvedBy = payment.result?.approved_by as string | null;
+  const balance =
+    fields.amountPaid > 0 ? ` for the balance of ${String(extracted.result.balance_due)}` : "";
   return {
     kind: "final",
     text:
       `${label} for ${String(extracted.result.total)} passed the VAT check and vendor lookup. ` +
-      `Payment ${String(payment.result?.payment_id)} is scheduled for ${String(payment.result?.pay_on)}` +
+      `Payment ${String(payment.result?.payment_id)}${balance} is scheduled for ${String(payment.result?.pay_on)}` +
       (approvedBy ? `, approved by ${approvedBy}.` : ".") +
       " Nothing else needs doing.",
   };
@@ -262,7 +268,11 @@ function nextTicketStep(document: string, calls: Call[], c: Classification): Act
 
   const search = lastOf(calls, "search_knowledge_base");
   if (!search) return tool("search_knowledge_base", { query: t.query });
-  const article = (search.result?.results as Record<string, unknown>[] | undefined)?.[0];
+  // Keyword search can surface an article that shares a word but not a topic (the Arabic
+  // for "refund" also appears in "recovery codes"), so only an article owned by the team
+  // that handles this category counts.
+  const results = (search.result?.results ?? []) as Record<string, unknown>[];
+  const article = results.find((a) => a.team === TEAM_FOR[t.category]);
 
   const team = article ? String(article.team) : TEAM_FOR[t.category];
   const vip = customer?.tier === "vip";

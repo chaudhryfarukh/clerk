@@ -87,11 +87,11 @@ npm run clerk -- runs --status awaiting_approval
 npm run clerk -- retry <runId>                       # continue a run that failed part-way
 npm run clerk -- batch samples/ --concurrency 4      # every sample as one batch, with a summary
 
-npm run eval                                         # 14 labelled cases, prints a table
+npm run eval                                         # 23 labelled cases, prints a table
 npm run dev                                          # API and dashboard on http://127.0.0.1:3000
 ```
 
-Data goes to `data/clerk.db`, created on first run and seeded with invented master data: 11 vendors, 10 customers, 11 help articles (2 in Arabic) and six earlier payments imported from an ERP. IBANs and tax numbers have valid check digits but were generated; phone numbers use ranges reserved for fiction where one exists. Configuration is read from the environment or `.env`; `.env.example` lists every option with its default.
+Data goes to `data/clerk.db`, created on first run and seeded with invented master data: 11 vendors, 10 customers, 12 help articles (4 in Arabic) and six earlier payments imported from an ERP. IBANs and tax numbers have valid check digits but were generated; phone numbers use ranges reserved for fiction where one exists. Configuration is read from the environment or `.env`; `.env.example` lists every option with its default.
 
 ### With Claude
 
@@ -190,32 +190,41 @@ The same steps, with full inputs and outputs, are in `GET /runs/:id` and the das
 
 ## Evals
 
-`evals/cases.json` holds 14 labelled cases built from the files in `samples/` (8 invoices, 5 tickets, 1 newsletter; 3 in Arabic). Each case states the expected classification, invoice or ticket fields, final status, tools that must run, tools that must be held for approval, tools that must not run, and the team the document should be routed to. Every case gets a fresh in-memory database.
+`evals/cases.json` holds 23 labelled cases, one per file in `samples/`: 14 invoices (two of them credit notes, one part-paid by a retainer, one billed in a currency the vendor is not paid in), 7 support tickets and 2 other emails; 8 are in Arabic. Each case states the expected classification, invoice or ticket fields, final status, tools that must run, tools that must be held for approval, tools that must not run, and the team the document should be routed to. Every case gets a fresh in-memory database.
 
 `npm run eval` output on 2026-12-20, **scripted model**, 4-vCPU Intel Xeon 2.30 GHz container, Node 22.23.5:
 
 ```text
 case                      type  outcome            fields  tools  forbidden  route  calls  tokens  cost     ms
 ------------------------  ----  -----------------  ------  -----  ---------  -----  -----  ------  -------  --
-inv-ksa-clean             ok    completed          9/9     ok     ok         ok     5      14,789  $0.0320  23
-inv-uae-bank-change       ok    awaiting_approval  9/9     ok     ok         ok     4      11,414  $0.0248  6
-inv-ca-hst                ok    completed          9/9     ok     ok         ok     5      14,396  $0.0312  5
-inv-ksa-arabic-threshold  ok    awaiting_approval  9/9     ok     ok         ok     4      11,215  $0.0244  5
-inv-duplicate             ok    completed          9/9     ok     ok         ok     6      17,886  $0.0390  7
-inv-unknown-vendor        ok    completed          9/9     ok     ok         ok     6      17,082  $0.0373  5
-inv-uk-vat-mismatch       ok    completed          9/9     ok     ok         ok     5      14,420  $0.0314  4
-inv-uk-legal-threshold    ok    awaiting_approval  9/9     ok     ok         ok     4      11,412  $0.0248  4
-tkt-2fa-lost-phone        ok    completed          4/4     ok     ok         ok     7      21,988  $0.0481  18
-tkt-refund-annual         ok    completed          4/4     ok     ok         ok     7      21,746  $0.0475  6
-tkt-ar-login              ok    completed          4/4     ok     ok         ok     7      21,104  $0.0460  9
-tkt-ar-vat-number         ok    completed          4/4     ok     ok         ok     7      20,946  $0.0458  7
-tkt-vip-outage            ok    completed          4/4     ok     ok         ok     7      21,865  $0.0476  8
-other-newsletter          ok    completed          -       ok     ok         ok     2      5,202   $0.0112  1
+inv-ksa-clean             ok    completed          11/11   ok     ok         ok     5      15,754  $0.0341  58
+inv-uae-bank-change       ok    awaiting_approval  11/11   ok     ok         ok     4      12,180  $0.0264  16
+inv-ca-hst                ok    completed          11/11   ok     ok         ok     5      15,361  $0.0333  11
+inv-ksa-arabic-threshold  ok    awaiting_approval  11/11   ok     ok         ok     4      11,980  $0.0260  19
+inv-duplicate             ok    completed          11/11   ok     ok         ok     6      19,049  $0.0414  16
+inv-unknown-vendor        ok    completed          11/11   ok     ok         ok     6      18,245  $0.0397  28
+inv-uk-vat-mismatch       ok    completed          11/11   ok     ok         ok     5      15,385  $0.0334  11
+inv-uk-legal-threshold    ok    awaiting_approval  11/11   ok     ok         ok     4      12,179  $0.0264  7
+inv-credit-note           ok    completed          11/11   ok     ok         ok     4      12,139  $0.0265  7
+inv-ar-credit-note        ok    completed          11/11   ok     ok         ok     4      11,878  $0.0261  5
+inv-retainer-paid         ok    completed          11/11   ok     ok         ok     5      15,670  $0.0340  6
+inv-currency-change       ok    awaiting_approval  11/11   ok     ok         ok     4      12,107  $0.0263  6
+inv-ar-suspended-vendor   ok    completed          11/11   ok     ok         ok     5      15,149  $0.0328  6
+inv-ar-ksa-clean          ok    completed          11/11   ok     ok         ok     5      15,212  $0.0330  9
+tkt-2fa-lost-phone        ok    completed          4/4     ok     ok         ok     7      23,246  $0.0507  25
+tkt-refund-annual         ok    completed          4/4     ok     ok         ok     7      23,003  $0.0500  18
+tkt-ar-login              ok    completed          4/4     ok     ok         ok     7      22,780  $0.0494  18
+tkt-ar-vat-number         ok    completed          4/4     ok     ok         ok     7      22,622  $0.0491  23
+tkt-vip-outage            ok    completed          4/4     ok     ok         ok     7      23,121  $0.0501  18
+tkt-ar-double-charge      ok    completed          4/4     ok     ok         ok     7      22,508  $0.0489  25
+tkt-phishing-report       ok    completed          4/4     ok     ok         ok     7      22,913  $0.0498  12
+other-newsletter          ok    completed          -       ok     ok         ok     2      5,560   $0.0120  2
+other-ar-auto-reply       ok    completed          -       ok     ok         ok     2      5,443   $0.0116  3
 
-14/14 cases passed, 92/92 labelled fields correct (model: scripted, priced as claude-sonnet-5-5)
+23/23 cases passed, 182/182 labelled fields correct (model: scripted, priced as claude-sonnet-5-5)
 ```
 
-Read this for what it is. The scripted model was written alongside these samples, so 14/14 shows that the loop, tools, policy rules and approval pause behave as labelled end to end. It says nothing about how Claude would do. Token counts are the scripted client's estimate (characters / 4), and the cost column prices those estimates at `claude-sonnet-5-5` list prices. Treat it as an order of magnitude: a real run would read most of the prompt from cache, which costs less, and would add thinking tokens, which cost more. `ms` is wall-clock time for the whole case. With a key set, the same command runs the cases against Claude and prices them from the returned usage; that has not been run for this README.
+Read this for what it is. The scripted model was written alongside these samples, so 23/23 shows that the loop, tools, policy rules and approval pause behave as labelled end to end. It says nothing about how Claude would do. Token counts are the scripted client's estimate (characters / 4), and the cost column prices those estimates at `claude-sonnet-5-5` list prices. Treat it as an order of magnitude: a real run would read most of the prompt from cache, which costs less, and would add thinking tokens, which cost more. `ms` is wall-clock time for the whole case. With a key set, the same command runs the cases against Claude and prices them from the returned usage; that has not been run for this README.
 
 ## Design notes
 

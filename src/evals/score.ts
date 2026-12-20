@@ -14,6 +14,7 @@ export const EvalCase = z.strictObject({
     status: z.enum(["completed", "awaiting_approval"]),
     invoice: z
       .strictObject({
+        document_kind: z.enum(["invoice", "credit_note"]),
         vendor_tax_id: z.string(),
         invoice_number: z.string(),
         issue_date: z.string(),
@@ -23,6 +24,7 @@ export const EvalCase = z.strictObject({
         vat_rate: z.number(),
         vat_amount: z.number(),
         total: z.number(),
+        amount_paid: z.number(),
       })
       .optional(),
     ticket: z
@@ -64,6 +66,7 @@ function compareInvoice(
   actual: Invoice | undefined,
 ): { matched: number; total: number; misses: string[] } {
   const pairs: [string, boolean][] = [
+    ["document_kind", expected.document_kind === actual?.kind],
     [
       "vendor_tax_id",
       normalizeTaxId(expected.vendor_tax_id) === normalizeTaxId(actual?.vendorTaxId ?? ""),
@@ -76,6 +79,7 @@ function compareInvoice(
     ["vat_rate", expected.vat_rate === actual?.vatRate],
     ["vat_amount", toMinor(expected.vat_amount) === actual?.vatMinor],
     ["total", toMinor(expected.total) === actual?.totalMinor],
+    ["amount_paid", toMinor(expected.amount_paid) === actual?.amountPaidMinor],
   ];
   const misses = pairs.filter(([, ok]) => !ok).map(([name]) => name);
   return { matched: pairs.length - misses.length, total: pairs.length, misses };

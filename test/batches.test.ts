@@ -5,6 +5,8 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { buildServer, type Server } from "../src/api/server.js";
 import { expandPaths, formatBatch, runBatch } from "../src/cli/batch.js";
 import { ConflictError, InvalidInputError } from "../src/errors.js";
+import type { EvalCase } from "../src/evals/score.js";
+import { loadCases } from "../src/evals/suite.js";
 import type { ModelClient, ModelRequest } from "../src/model/client.js";
 import { ScriptedModel } from "../src/model/scripted.js";
 import { summarize } from "../src/store/batches.js";
@@ -148,17 +150,27 @@ describe("clerk batch", () => {
       onFinished: (_run, done) => finished.push(done),
     });
 
+    // Every sample has exactly one eval case, which says how it should end.
+    const cases = loadCases();
+    const count = (pick: (c: EvalCase) => boolean) => cases.filter(pick).length;
+    const waiting = count((c) => c.expect.status === "awaiting_approval");
     expect(model.peak).toBe(3);
-    expect(finished).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    expect(finished).toEqual(Array.from({ length: cases.length }, (_, i) => i + 1));
     expect(result.summary).toMatchObject({
-      documents: 14,
-      statuses: { completed: 11, awaiting_approval: 3, failed: 0, running: 0 },
-      documentTypes: { invoice: 8, support_ticket: 5, other: 1 },
+      documents: cases.length,
+      statuses: { completed: cases.length - waiting, awaiting_approval: waiting, failed: 0 },
+      documentTypes: {
+        invoice: count((c) => c.expect.document_type === "invoice"),
+        support_ticket: count((c) => c.expect.document_type === "support_ticket"),
+        other: count((c) => c.expect.document_type === "other"),
+      },
       settled: true,
     });
     const text = formatBatch(result, 3, "claude-sonnet-5-5");
-    expect(text).toContain("14 documents in");
-    expect(text).toContain("11 completed, 3 awaiting approval");
+    expect(text).toContain(`${String(cases.length)} documents in`);
+    expect(text).toContain(
+      `${String(cases.length - waiting)} completed, ${String(waiting)} awaiting approval`,
+    );
     expect(text).toContain("(estimated at claude-sonnet-5-5 prices)");
     expect(text).toMatch(/waiting for a reviewer[^\n]*\n {2}run_\w+ {2}invoice-02\.txt/);
   });
