@@ -42,6 +42,12 @@ export interface Clerk {
   claim(runId: string, decision?: { reviewer: Reviewer; approved: boolean }): void;
   /** Claims a failed run whose checkpoint was kept. Continue it with `agent.run`. */
   claimRetry(runId: string): void;
+  /**
+   * Claims every run that has waited longer than the approval window. Resume each with
+   * `expiry(config.approvalTtlMs)`. A reviewer deciding at the same moment wins or loses
+   * the same atomic claim, so a run is never decided twice.
+   */
+  claimExpired(): string[];
   close(): void;
 }
 
@@ -72,6 +78,7 @@ export function createClerk(
     timeZone: config.timeZone,
     log,
     now,
+    approvalTtlMs: config.approvalTtlMs,
     ...(webhooks ? { notify: (event: WebhookEvent) => webhooks.enqueue(event) } : {}),
   });
 
@@ -144,6 +151,11 @@ export function createClerk(
         );
       }
       log.info({ runId }, "run retried");
+    },
+    claimExpired() {
+      if (config.approvalTtlMs === null) return [];
+      const cutoff = new Date(now().getTime() - config.approvalTtlMs);
+      return runs.pausedBefore(cutoff).filter((id) => runs.claimForResume(id));
     },
     close() {
       db.close();

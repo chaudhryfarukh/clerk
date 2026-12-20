@@ -204,6 +204,10 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX webhook_deliveries_due ON webhook_deliveries (status, next_attempt_at);
   `,
+  `
+  ALTER TABLE runs ADD COLUMN paused_at TEXT;
+  UPDATE runs SET paused_at = updated_at WHERE status = 'awaiting_approval';
+  `,
 ];
 
 export function openDb(path: string): Db {

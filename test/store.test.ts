@@ -172,7 +172,7 @@ describe("RunStore", () => {
 
   it("lets exactly one caller claim a paused run", () => {
     createRun();
-    runs.pause("run_1", { messages: [1] }, 10);
+    runs.pause("run_1", { messages: [1] }, 10, new Date());
     const claims = [runs.claimForResume("run_1"), runs.claimForResume("run_1")];
     expect(claims.sort()).toEqual([false, true]);
   });
@@ -192,7 +192,7 @@ describe("RunStore", () => {
   it("fails runs left running by a previous process", () => {
     createRun("run_a");
     createRun("run_b");
-    runs.pause("run_b", {}, 0);
+    runs.pause("run_b", {}, 0, new Date());
     expect(runs.failInterrupted()).toBe(1);
     expect(runs.mustGet("run_a")).toMatchObject({ status: "failed", failureReason: "interrupted" });
     expect(runs.mustGet("run_b").status).toBe("awaiting_approval");

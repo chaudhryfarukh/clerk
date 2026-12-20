@@ -24,6 +24,26 @@ export interface Approval {
   reviewer: string;
   reviewerId?: string | undefined;
   note: string | null;
+  /** Set when nobody decided in time and clerk rejected the call itself. */
+  expired?: boolean;
+}
+
+/** The decision recorded when a run waits longer than CLERK_APPROVAL_TTL_HOURS. */
+export function expiry(ttlMs: number): Approval {
+  return {
+    approved: false,
+    // Not a valid reviewer name, so it cannot be mistaken for a person.
+    reviewer: "system:expiry",
+    note: `No decision within ${duration(ttlMs)}; rejected automatically.`,
+    expired: true,
+  };
+}
+
+function duration(ms: number): string {
+  const [value, unit] =
+    ms >= 3_600_000 ? [ms / 3_600_000, "hour"] : [Math.max(1, ms / 60_000), "minute"];
+  const rounded = Math.round(value * 10) / 10;
+  return `${String(rounded)} ${unit}${rounded === 1 ? "" : "s"}`;
 }
 
 export interface ToolContext {
@@ -421,7 +441,9 @@ const requestHumanApproval = defineTool({
   input: RequestApprovalInput,
   run(_input, ctx) {
     if (!ctx.approval) throw new ToolError("approval requests must go through a reviewer");
-    return { approved: ctx.approval.approved, reviewer: ctx.approval.reviewer };
+    return ctx.approval.expired
+      ? { approved: false, expired: true, note: ctx.approval.note }
+      : { approved: ctx.approval.approved, reviewer: ctx.approval.reviewer };
   },
 });
 
