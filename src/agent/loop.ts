@@ -192,9 +192,9 @@ export class Agent {
     let modelCalls = run.modelCalls;
     let tokens = totalTokens(run);
 
-    const fail = (reason: string, detail: string): Run => {
-      runs.finish(runId, { status: "failed", reason, detail }, activeMs());
-      log.warn({ runId, reason }, "run failed");
+    const fail = (reason: string, detail: string, retryable = false): Run => {
+      runs.finish(runId, { status: "failed", reason, detail, retryable }, activeMs());
+      log.warn({ runId, reason, retryable }, "run failed");
       return runs.mustGet(runId);
     };
 
@@ -256,7 +256,7 @@ export class Agent {
           latencyMs: performance.now() - t0,
           startedAt,
         });
-        if (signal?.aborted) return fail("interrupted", "shutting down");
+        if (signal?.aborted) return fail("interrupted", "shutting down", true);
         if (deadline.aborted) return fail("timeout", `exceeded ${budget.timeoutMs} ms of run time`);
         return fail("model_error", (err as Error).message);
       }

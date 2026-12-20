@@ -17,6 +17,7 @@ commands:
   runs [--status <status>] [--limit <n>]     list recent runs
   approve <runId> --reviewer <name> [--note <text>]
   reject <runId> --reviewer <name> --reason <text>
+  retry <runId>                              continue a run that failed part-way
   serve                                      start the API and dashboard
 
 Configuration comes from the environment or a .env file (see .env.example).`;
@@ -95,6 +96,13 @@ async function run(clerk: Clerk, command: string, arg: string | undefined, value
         reviewer: values.reviewer,
         note: (command === "approve" ? values.note : values.reason) ?? null,
       });
+      printTrace(clerk, result.id, values.json);
+      return result.status === "failed" ? 1 : 0;
+    }
+    case "retry": {
+      if (!arg) throw new UsageError("retry needs a run id");
+      clerk.claimRetry(arg);
+      const result = await clerk.agent.run(arg);
       printTrace(clerk, result.id, values.json);
       return result.status === "failed" ? 1 : 0;
     }

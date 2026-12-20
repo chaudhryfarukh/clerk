@@ -26,6 +26,8 @@ export interface Clerk {
   };
   /** Claims a paused run for a reviewer's decision. Throws if it is not awaiting approval. */
   claim(runId: string): void;
+  /** Claims a failed run whose checkpoint was kept. Continue it with `agent.run`. */
+  claimRetry(runId: string): void;
   close(): void;
 }
 
@@ -94,6 +96,19 @@ export function createClerk(
           `run ${runId} is ${runs.mustGet(runId).status}, not awaiting_approval`,
         );
       }
+    },
+    claimRetry(runId) {
+      const run = runs.get(runId);
+      if (!run) throw new NotFoundError(`run ${runId} not found`);
+      if (!runs.claimForRetry(runId)) {
+        const current = runs.mustGet(runId);
+        throw new ConflictError(
+          current.status === "failed"
+            ? `run ${runId} failed with ${current.failureReason ?? "an error"}, which cannot be retried`
+            : `run ${runId} is ${current.status}; only failed runs can be retried`,
+        );
+      }
+      log.info({ runId }, "run retried");
     },
     close() {
       db.close();

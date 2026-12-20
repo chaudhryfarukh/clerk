@@ -167,5 +167,15 @@ export function buildServer(clerk: Clerk) {
     },
   );
 
+  app.post<{ Params: { id: string } }>(
+    "/runs/:id/retry",
+    { preHandler: requireToken },
+    async (request, reply) => {
+      clerk.claimRetry(request.params.id);
+      runner.start(request.params.id);
+      return reply.status(202).send({ run: clerk.runs.mustGet(request.params.id) });
+    },
+  );
+
   return { app, runner };
 }

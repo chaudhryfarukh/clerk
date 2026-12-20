@@ -117,6 +117,9 @@ export function formatTrace(
   if (run.failureReason) {
     lines.push(`${paint("red", "failed")} ${run.failureReason}: ${run.failureDetail ?? ""}`);
   }
+  if (run.retryable) {
+    lines.push(`${paint("yellow", "retry")}   clerk retry ${run.id}`);
+  }
   if (run.status === "awaiting_approval") {
     lines.push(
       `${paint("yellow", "waiting")} clerk approve ${run.id} --reviewer <you>`,

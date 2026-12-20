@@ -141,6 +141,7 @@ function banner(run, steps) {
       { class: "banner failed", role: "status" },
       h("strong", {}, `Failed: ${run.failureReason}. `),
       run.failureDetail ?? "",
+      run.retryable ? h("code", {}, `clerk retry ${run.id}`) : null,
     );
   }
   return run.summary ? h("p", { class: "summary" }, run.summary) : null;
