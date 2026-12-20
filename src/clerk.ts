@@ -12,6 +12,7 @@ import { openDb, type Db } from "./store/db.js";
 import { ReviewerStore, type Reviewer } from "./store/reviewers.js";
 import { RunStore, sha256, type Run } from "./store/runs.js";
 import { seedIfEmpty } from "./store/seed.js";
+import { OtlpExporter } from "./otel.js";
 import { Webhooks, type WebhookEvent } from "./webhooks.js";
 
 export interface Clerk {
@@ -26,6 +27,8 @@ export interface Clerk {
   agent: Agent;
   /** Null unless CLERK_WEBHOOK_URL is set. */
   webhooks: Webhooks | null;
+  /** Null unless CLERK_OTLP_ENDPOINT is set. */
+  otlp: OtlpExporter | null;
   /** Records a new run, or returns the existing one for a repeated idempotency key. */
   submit(params: {
     document: string;
@@ -83,6 +86,7 @@ export function createClerk(
   const reviewers = new ReviewerStore(db);
   const model = overrides.model ?? createModel(config, log);
   const webhooks = config.webhook ? new Webhooks(db, config.webhook, log, now) : null;
+  const otlp = config.otlp ? new OtlpExporter(config.otlp, runs, log) : null;
   const agent = new Agent({
     model,
     business,
@@ -92,6 +96,13 @@ export function createClerk(
     log,
     now,
     approvalTtlMs: config.approvalTtlMs,
+    ...(otlp
+      ? {
+          onFinished: (run: Run) => {
+            otlp.export(run);
+          },
+        }
+      : {}),
     ...(webhooks ? { notify: (event: WebhookEvent) => webhooks.enqueue(event) } : {}),
   });
 
@@ -106,6 +117,7 @@ export function createClerk(
     model,
     agent,
     webhooks,
+    otlp,
     submitBatch({ documents, idempotencyKey, requestedBy }) {
       if (documents.length === 0)
         throw new InvalidInputError("a batch needs at least one document");

@@ -19,6 +19,11 @@ const schema = z.object({
     .string()
     .min(16, "CLERK_WEBHOOK_SECRET must be at least 16 characters")
     .optional(),
+  CLERK_OTLP_ENDPOINT: z.url({ protocol: /^https?$/ }).optional(),
+  CLERK_OTLP_HEADERS: z
+    .string()
+    .regex(/^\s*[^=,\s]+\s*=[^,]*(,\s*[^=,\s]+\s*=[^,]*)*$/, "use key=value,key2=value2")
+    .optional(),
   HOST: z.string().default("127.0.0.1"),
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -43,9 +48,30 @@ export interface Config {
   maxConcurrentRuns: number;
   apiToken: string | undefined;
   webhook: { url: string; secret: string } | null;
+  /** Where finished runs' traces are sent as OTLP/JSON; null to keep them local. */
+  otlp: { url: string; headers: Record<string, string> } | null;
   host: string;
   port: number;
   logLevel: Env["LOG_LEVEL"];
+}
+
+// The same format as OTEL_EXPORTER_OTLP_HEADERS: comma-separated key=value, values
+// percent-encoded, so an API key can carry characters such as "=" or ",".
+function parseHeaders(raw: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const pair of raw.split(",")) {
+    if (!pair.trim()) continue;
+    const at = pair.indexOf("=");
+    const raw = pair.slice(at + 1).trim();
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      // A lone "%" is not an escape; keep the value as written.
+    }
+    headers[pair.slice(0, at).trim().toLowerCase()] = decoded;
+  }
+  return headers;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -85,6 +111,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       e.CLERK_WEBHOOK_URL && e.CLERK_WEBHOOK_SECRET
         ? { url: e.CLERK_WEBHOOK_URL, secret: e.CLERK_WEBHOOK_SECRET }
         : null,
+    otlp: e.CLERK_OTLP_ENDPOINT
+      ? { url: e.CLERK_OTLP_ENDPOINT, headers: parseHeaders(e.CLERK_OTLP_HEADERS ?? "") }
+      : null,
     host: e.HOST,
     port: e.PORT,
     logLevel: e.LOG_LEVEL,

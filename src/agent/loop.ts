@@ -44,6 +44,8 @@ export interface AgentDeps {
   /** Called inside the transaction that pauses or resumes a run, so it can enqueue a webhook. */
   notify?: (event: WebhookEvent) => void;
   approvalTtlMs?: number | null;
+  /** Called once a run completes or fails, after its last step is written. */
+  onFinished?: (run: Run) => void;
 }
 
 interface WaitingCall {
@@ -196,21 +198,30 @@ export class Agent {
   }
 
   private async guard(runId: string, body: () => Promise<Run>): Promise<Run> {
+    let run: Run;
     try {
-      return await body();
+      run = await body();
     } catch (err) {
       // Expected failures are handled inside the loop; this is for bugs and broken storage.
       this.deps.log.error({ runId, err }, "run crashed");
-      const run = this.deps.runs.get(runId);
-      if (run && (run.status === "running" || run.status === "awaiting_approval")) {
+      const current = this.deps.runs.get(runId);
+      if (current && (current.status === "running" || current.status === "awaiting_approval")) {
         this.deps.runs.finish(
           runId,
           { status: "failed", reason: "internal_error", detail: (err as Error).message },
-          run.activeMs,
+          current.activeMs,
         );
       }
-      return this.deps.runs.mustGet(runId);
+      run = this.deps.runs.mustGet(runId);
     }
+    if (run.status === "completed" || run.status === "failed") {
+      try {
+        this.deps.onFinished?.(run);
+      } catch (err) {
+        this.deps.log.warn({ runId, err }, "onFinished hook failed");
+      }
+    }
+    return run;
   }
 
   private async loop(runId: string, state: RunState, signal?: AbortSignal): Promise<Run> {
