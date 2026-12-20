@@ -1,0 +1,47 @@
+{
+  "name": "clerk",
+  "version": "0.1.0",
+  "description": "An AI agent that triages invoices and support tickets through policy-gated tools, with human approval and full traces.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "bin": {
+    "clerk": "dist/cli/main.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clerk": "tsx src/cli/main.ts",
+    "dev": "tsx watch src/cli/main.ts serve",
+    "start": "node dist/cli/main.js serve",
+    "eval": "tsx src/evals/run.ts",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "screenshot": "tsx scripts/screenshot.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/static": "^11.0.0",
+    "better-sqlite3": "^13.2.0",
+    "fastify": "^5.12.10",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

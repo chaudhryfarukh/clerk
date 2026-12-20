@@ -1,0 +1,6 @@
+dist
+node_modules
+coverage
+data
+package-lock.json
+docs/*.png
