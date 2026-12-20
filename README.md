@@ -1,6 +1,6 @@
 # clerk
 
-[![ci](https://github.com/OWNER/clerk/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/clerk/actions/workflows/ci.yml)
+[![ci](https://github.com/chaudhryfarukh/clerk/actions/workflows/ci.yml/badge.svg)](https://github.com/chaudhryfarukh/clerk/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 An AI agent that triages incoming business documents, invoices and support tickets in English and Arabic, and acts on them through tools. A policy layer outside the model decides which tool calls may run, risky ones wait for a human, and every model and tool call is recorded as a step-by-step trace.
