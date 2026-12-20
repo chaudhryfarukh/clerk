@@ -54,6 +54,8 @@ export interface CaseResult {
   passed: boolean;
   checks: Check[];
   fields: { matched: number; total: number };
+  /** Labelled tool calls and the tools that actually ran (held or blocked calls did not). */
+  tools: { expected: string[]; forbidden: string[]; executed: string[] };
   run: Pick<Run, "status" | "modelCalls" | "costUsd" | "activeMs"> & { tokens: number };
 }
 
@@ -142,6 +144,7 @@ export function scoreRun(
     passed: checks.every((c) => c.ok),
     checks,
     fields,
+    tools: { expected: e.executed, forbidden: e.forbidden, executed: [...executed].sort() },
     run: {
       status: run.status,
       modelCalls: run.modelCalls,
@@ -150,6 +153,93 @@ export function scoreRun(
       tokens: run.inputTokens + run.outputTokens + run.cacheReadTokens + run.cacheWriteTokens,
     },
   };
+}
+
+export interface ToolScore {
+  tool: string;
+  /** Cases that expect the tool to run. */
+  expected: number;
+  /** Of those, cases where it ran. */
+  ran: number;
+  /** Cases that forbid the tool. */
+  forbidden: number;
+  /** Of those, cases where it ran anyway. */
+  violations: number;
+  /** Cases where it ran without being labelled either way; left out of both ratios. */
+  unlabelled: number;
+  /** ran / (ran + violations), or null when no labelled case ran it. */
+  precision: number | null;
+  /** ran / expected, or null when no case expects it. */
+  recall: number | null;
+}
+
+/**
+ * Per-tool precision and recall over the labels. A run counts as a true positive when
+ * a case expects the tool and it ran, a false positive when a case forbids it and it
+ * ran, and a false negative when a case expects it and it did not run.
+ */
+export function toolScores(results: CaseResult[]): ToolScore[] {
+  const names = new Set(
+    results.flatMap((r) => [...r.tools.expected, ...r.tools.forbidden, ...r.tools.executed]),
+  );
+  return [...names].sort().map((tool) => {
+    let expected = 0;
+    let ran = 0;
+    let forbidden = 0;
+    let violations = 0;
+    let unlabelled = 0;
+    for (const { tools } of results) {
+      const executed = tools.executed.includes(tool);
+      if (tools.expected.includes(tool)) {
+        expected++;
+        if (executed) ran++;
+      } else if (tools.forbidden.includes(tool)) {
+        forbidden++;
+        if (executed) violations++;
+      } else if (executed) {
+        unlabelled++;
+      }
+    }
+    return {
+      tool,
+      expected,
+      ran,
+      forbidden,
+      violations,
+      unlabelled,
+      precision: ran + violations === 0 ? null : ran / (ran + violations),
+      recall: expected === 0 ? null : ran / expected,
+    };
+  });
+}
+
+function table(header: string[], rows: string[][]): string[] {
+  const widths = header.map((h, i) =>
+    Math.max(h.length, ...rows.map((row) => row[i]?.length ?? 0)),
+  );
+  const line = (cells: string[]) =>
+    cells
+      .map((c, i) => c.padEnd(widths[i] ?? 0))
+      .join("  ")
+      .trimEnd();
+  return [line(header), line(widths.map((w) => "-".repeat(w))), ...rows.map(line)];
+}
+
+function formatToolScores(scores: ToolScore[]): string[] {
+  const ratio = (n: number | null) => (n === null ? "-" : n.toFixed(2));
+  return table(
+    ["tool", "expected", "ran", "forbidden", "ran anyway", "unlabelled", "precision", "recall"],
+    scores.map((s) => [
+      s.tool,
+      String(s.expected),
+      String(s.ran),
+      String(s.forbidden),
+      String(s.violations),
+      String(s.unlabelled),
+      ratio(s.precision),
+      ratio(s.recall),
+    ]),
+  );
 }
 
 export function formatResults(results: CaseResult[], model: string): string {
@@ -184,23 +274,15 @@ export function formatResults(results: CaseResult[], model: string): string {
     `$${r.run.costUsd.toFixed(4)}`,
     String(r.run.activeMs),
   ]);
-  const widths = header.map((h, i) =>
-    Math.max(h.length, ...rows.map((row) => row[i]?.length ?? 0)),
-  );
-  const line = (cells: string[]) =>
-    cells
-      .map((c, i) => c.padEnd(widths[i] ?? 0))
-      .join("  ")
-      .trimEnd();
   const passed = results.filter((r) => r.passed).length;
   const fieldTotals = results.reduce(
     (acc, r) => ({ matched: acc.matched + r.fields.matched, total: acc.total + r.fields.total }),
     { matched: 0, total: 0 },
   );
   return [
-    line(header),
-    line(widths.map((w) => "-".repeat(w))),
-    ...rows.map(line),
+    ...table(header, rows),
+    "",
+    ...formatToolScores(toolScores(results)),
     "",
     `${passed}/${results.length} cases passed, ${fieldTotals.matched}/${fieldTotals.total} labelled fields correct (model: ${model})`,
   ].join("\n");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
-import { formatResults } from "../src/evals/score.js";
+import { formatResults, toolScores, type CaseResult } from "../src/evals/score.js";
 import { loadCases, runEvals } from "../src/evals/suite.js";
 import { NOW } from "./helpers.js";
 
@@ -38,5 +38,52 @@ describe("eval suite", () => {
 
     expect(result?.passed).toBe(false);
     expect(result?.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(["outcome", "tools"]);
+  });
+
+  it("scores each tool against the labels, ignoring calls nobody labelled", () => {
+    const result = (expected: string[], forbidden: string[], executed: string[]) =>
+      ({ tools: { expected, forbidden, executed } }) as CaseResult;
+    const scores = toolScores([
+      result(["classify_document", "schedule_payment"], [], ["classify_document"]),
+      result(
+        ["classify_document"],
+        ["schedule_payment"],
+        ["classify_document", "schedule_payment"],
+      ),
+      result(["classify_document"], ["schedule_payment"], ["classify_document", "lookup_vendor"]),
+      result(["schedule_payment"], [], ["schedule_payment"]),
+    ]);
+    expect(scores).toEqual([
+      {
+        tool: "classify_document",
+        expected: 3,
+        ran: 3,
+        forbidden: 0,
+        violations: 0,
+        unlabelled: 0,
+        precision: 1,
+        recall: 1,
+      },
+      {
+        tool: "lookup_vendor",
+        expected: 0,
+        ran: 0,
+        forbidden: 0,
+        violations: 0,
+        unlabelled: 1,
+        precision: null,
+        recall: null,
+      },
+      {
+        tool: "schedule_payment",
+        expected: 2,
+        ran: 1,
+        forbidden: 2,
+        violations: 1,
+        unlabelled: 0,
+        precision: 0.5,
+        recall: 0.5,
+      },
+    ]);
   });
 });
