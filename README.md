@@ -123,11 +123,13 @@ curl -s -X POST localhost:3000/runs/<id>/approve -H "authorization: Bearer $CLER
 
 Runs execute in the background of the API process; poll `GET /runs/:id` or watch the dashboard. Approve and reject always take a reviewer's token (`Authorization: Bearer clerk_...`) and record that reviewer; a name in the body is rejected. If `CLERK_API_TOKEN` is set, `POST /runs` and retries need it or any reviewer's token.
 
+A run waits for a decision for `CLERK_APPROVAL_TTL_HOURS` (default 72; `0` waits forever). After that `clerk serve` rejects the held calls itself, checking once a minute, with `system:expiry` as the reviewer and a `run.decided` event whose decision is `expired`; the agent then routes the document to a team as it would after any rejection. Without a server, `clerk expire` does the same sweep, for cron. Expiry and a reviewer's decision take the same atomic claim, so a run is decided once.
+
 A run submitted with a reviewer's token records that reviewer as its requester (`clerk process` does the same when `CLERK_REVIEWER_TOKEN` is set), and the requester cannot approve it: the API answers 403, admins included. They can still reject it, which is how a submitter withdraws a mistake. Runs that arrive with the service token or no token have no requester.
 
 ### Webhooks
 
-With `CLERK_WEBHOOK_URL` and `CLERK_WEBHOOK_SECRET` set, clerk POSTs an event when a run pauses for approval (`run.awaiting_approval`, with the held calls, the rules that held them and whether an admin is needed) and when it is decided (`run.decided`). Events are written to an outbox table in the same transaction as the change they report, then sent by `clerk serve` every few seconds; CLI commands make one attempt before exiting. Failures on 408, 429, 5xx or the network are retried with exponential backoff (30 s doubling to an hour, with jitter, or longer if `Retry-After` asks), up to 8 attempts; any other 4xx is final. Delivery is at least once, so de-duplicate on `id`.
+With `CLERK_WEBHOOK_URL` and `CLERK_WEBHOOK_SECRET` set, clerk POSTs an event when a run pauses for approval (`run.awaiting_approval`, with the held calls, the rules that held them, whether an admin is needed and when the run expires) and when it is decided (`run.decided`). Events are written to an outbox table in the same transaction as the change they report, then sent by `clerk serve` every few seconds; CLI commands make one attempt before exiting. Failures on 408, 429, 5xx or the network are retried with exponential backoff (30 s doubling to an hour, with jitter, or longer if `Retry-After` asks), up to 8 attempts; any other 4xx is final. Delivery is at least once, so de-duplicate on `id`.
 
 ```http
 POST /hooks/clerk

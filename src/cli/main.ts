@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { buildServer } from "../api/server.js";
+import { expiry } from "../agent/tools.js";
 import { createClerk, type Clerk } from "../clerk.js";
 import { loadConfig } from "../config.js";
 import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError } from "../errors.js";
@@ -19,6 +20,7 @@ commands:
   approve <runId> [--note <text>]            needs CLERK_REVIEWER_TOKEN
   reject <runId> --reason <text>             needs CLERK_REVIEWER_TOKEN
   retry <runId>                              continue a run that failed part-way
+  expire                                     reject runs past CLERK_APPROVAL_TTL_HOURS
   reviewers list
   reviewers add <name> [--role admin]        prints the new token once
   reviewers rotate <name>                    replaces the token and prints the new one
@@ -48,9 +50,13 @@ async function serve(clerk: Clerk): Promise<void> {
   const { app, runner } = buildServer(clerk);
   await app.listen({ host: clerk.config.host, port: clerk.config.port });
   clerk.webhooks?.start(5_000);
+  // A minute is fine-grained enough for a window measured in hours.
+  const expiring = setInterval(() => runner.expireApprovals(), 60_000);
+  expiring.unref();
 
   const shutdown = async (signal: string) => {
     clerk.log.info({ signal }, "shutting down");
+    clearInterval(expiring);
     await app.close();
     await runner.drain(15_000);
     await clerk.webhooks?.stop();
@@ -176,6 +182,20 @@ async function run(
       const result = await clerk.agent.run(arg);
       printTrace(clerk, result.id, values.json);
       return result.status === "failed" ? 1 : 0;
+    }
+    case "expire": {
+      const ttl = clerk.config.approvalTtlMs;
+      if (ttl === null) {
+        console.log("approvals never expire (CLERK_APPROVAL_TTL_HOURS=0)");
+        return 0;
+      }
+      const expired = clerk.claimExpired();
+      for (const runId of expired) {
+        const result = await clerk.agent.resume(runId, expiry(ttl));
+        console.log([result.id, result.status].join("  "));
+      }
+      if (expired.length === 0) console.log("no approvals past their deadline");
+      return 0;
     }
     case "reviewers":
       return reviewers(clerk, arg, extra, values);

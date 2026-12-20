@@ -8,6 +8,8 @@ export type WebhookEvent =
       type: "run.awaiting_approval";
       data: {
         run_id: string;
+        /** When the run will be rejected if nobody decides; null if it never expires. */
+        expires_at: string | null;
         source_name: string | null;
         document_type: string | null;
         requester: string | null;

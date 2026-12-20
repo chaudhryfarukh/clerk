@@ -29,6 +29,8 @@ export interface Run {
   retryable: boolean;
   /** The reviewer who submitted the document, when it came in with a reviewer token. */
   requester: { id: string; name: string } | null;
+  /** When the run last paused for approval. */
+  pausedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -111,6 +113,7 @@ function toRun(r: Row): Run {
       r.requested_by === null
         ? null
         : { id: r.requested_by as string, name: r.requester_name as string },
+    pausedAt: r.paused_at as string | null,
     createdAt: r.created_at as string,
     updatedAt: r.updated_at as string,
   };
@@ -328,12 +331,24 @@ export class RunStore {
     this.db.prepare("UPDATE runs SET document_type = ? WHERE id = ?").run(documentType, id);
   }
 
-  pause(id: string, state: unknown, activeMs: number): void {
+  pause(id: string, state: unknown, activeMs: number, at: Date): void {
     this.db
       .prepare(
-        "UPDATE runs SET status = 'awaiting_approval', state = ?, active_ms = ?, updated_at = ? WHERE id = ? AND status = 'running'",
+        `UPDATE runs SET status = 'awaiting_approval', state = ?, active_ms = ?, paused_at = ?, updated_at = ?
+         WHERE id = ? AND status = 'running'`,
       )
-      .run(JSON.stringify(state), activeMs, new Date().toISOString(), id);
+      .run(JSON.stringify(state), activeMs, at.toISOString(), new Date().toISOString(), id);
+  }
+
+  /** Paused runs that have waited since before `cutoff`, oldest first. */
+  pausedBefore(cutoff: Date): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM runs WHERE status = 'awaiting_approval' AND paused_at <= ?
+         ORDER BY paused_at`,
+      )
+      .all(cutoff.toISOString()) as { id: string }[];
+    return rows.map((r) => r.id);
   }
 
   /**

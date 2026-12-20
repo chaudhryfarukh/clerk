@@ -1,4 +1,4 @@
-import type { Approval } from "../agent/tools.js";
+import { expiry, type Approval } from "../agent/tools.js";
 import type { Clerk } from "../clerk.js";
 
 /**
@@ -17,6 +17,16 @@ export class Runner {
 
   resume(runId: string, approval: Approval): void {
     this.track(runId, this.clerk.agent.resume(runId, approval, this.controller.signal));
+  }
+
+  /** Rejects runs that waited too long for a decision; returns their ids. */
+  expireApprovals(): string[] {
+    const { approvalTtlMs } = this.clerk.config;
+    if (approvalTtlMs === null) return [];
+    const expired = this.clerk.claimExpired();
+    for (const runId of expired) this.resume(runId, expiry(approvalTtlMs));
+    if (expired.length > 0) this.clerk.log.info({ runs: expired }, "approvals expired");
+    return expired;
   }
 
   /** Resolves once the run's current segment has finished or paused. */

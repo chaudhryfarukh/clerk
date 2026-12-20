@@ -43,6 +43,7 @@ export interface AgentDeps {
   now?: () => Date;
   /** Called inside the transaction that pauses or resumes a run, so it can enqueue a webhook. */
   notify?: (event: WebhookEvent) => void;
+  approvalTtlMs?: number | null;
 }
 
 interface WaitingCall {
@@ -150,7 +151,7 @@ export class Agent {
       this.deps.business.transaction(() => {
         this.deps.runs.appendStep(runId, {
           kind: "approval",
-          name: approval.approved ? "approved" : "rejected",
+          name: approval.expired ? "expired" : approval.approved ? "approved" : "rejected",
           status: approval.approved ? "approved" : "rejected",
           input: {
             reviewer: approval.reviewer,
@@ -165,7 +166,7 @@ export class Agent {
           type: "run.decided",
           data: {
             run_id: runId,
-            decision: approval.approved ? "approved" : "rejected",
+            decision: approval.expired ? "expired" : approval.approved ? "approved" : "rejected",
             reviewer: approval.reviewer,
             note: approval.note === null ? null : redactText(approval.note),
             calls,
@@ -243,7 +244,7 @@ export class Agent {
         if (turn.waiting.length > 0) {
           state.pending = turn;
           this.deps.business.transaction(() => {
-            runs.pause(runId, state, activeMs());
+            runs.pause(runId, state, activeMs(), this.now());
             this.deps.notify?.(this.awaitingEvent(runId, turn.waiting));
           });
           log.info({ runId, tools: turn.waiting.map((w) => w.name) }, "run awaiting approval");
@@ -334,10 +335,12 @@ export class Agent {
 
   private awaitingEvent(runId: string, waiting: WaitingCall[]): WebhookEvent {
     const run = this.deps.runs.mustGet(runId);
+    const ttl = this.deps.approvalTtlMs;
     return {
       type: "run.awaiting_approval",
       data: {
         run_id: runId,
+        expires_at: ttl ? new Date(this.now().getTime() + ttl).toISOString() : null,
         source_name: run.sourceName,
         document_type: run.documentType,
         requester: run.requester?.name ?? null,
@@ -439,7 +442,9 @@ export class Agent {
       });
       return errorResult(
         call.id,
-        `Not executed: reviewer ${approval.reviewer} rejected this call.`,
+        approval.expired
+          ? `Not executed: no reviewer decided in time. ${approval.note ?? ""}`.trim()
+          : `Not executed: reviewer ${approval.reviewer} rejected this call.`,
       );
     }
     // Approval satisfies the holds, not the blocks. Something may have changed while the
