@@ -29,6 +29,12 @@ export interface Run {
   updatedAt: string;
 }
 
+export interface RunListItem extends Run {
+  blockedCalls: number;
+  approvedCalls: number;
+  rejectedCalls: number;
+}
+
 export type StepKind = "model" | "tool" | "approval";
 
 export interface StepInput {
@@ -175,15 +181,30 @@ export class RunStore {
     return row && toRun(row);
   }
 
-  list(params: { limit: number; status?: RunStatus | undefined }): Run[] {
-    const rows = params.status
-      ? this.db
-          .prepare("SELECT * FROM runs WHERE status = ? ORDER BY created_at DESC, id DESC LIMIT ?")
-          .all(params.status, params.limit)
-      : this.db
-          .prepare("SELECT * FROM runs ORDER BY created_at DESC, id DESC LIMIT ?")
-          .all(params.limit);
-    return (rows as Row[]).map(toRun);
+  /** Newest first, with counts of calls the policy blocked or a reviewer decided on. */
+  list(params: { limit: number; status?: RunStatus | undefined }): RunListItem[] {
+    const rows = this.db
+      .prepare(
+        `SELECT r.*,
+           (SELECT count(*) FROM trace_steps s
+             WHERE s.run_id = r.id AND s.kind = 'tool' AND s.status = 'blocked') AS blocked_calls,
+           (SELECT count(*) FROM trace_steps s
+             WHERE s.run_id = r.id AND s.kind = 'tool' AND s.status = 'ok'
+               AND json_extract(s.policy, '$.approval.approved') = 1) AS approved_calls,
+           (SELECT count(*) FROM trace_steps s
+             WHERE s.run_id = r.id AND s.kind = 'tool' AND s.status = 'rejected') AS rejected_calls
+         FROM runs r
+         WHERE @status IS NULL OR r.status = @status
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT @limit`,
+      )
+      .all({ status: params.status ?? null, limit: params.limit }) as Row[];
+    return rows.map((r) => ({
+      ...toRun(r),
+      blockedCalls: r.blocked_calls as number,
+      approvedCalls: r.approved_calls as number,
+      rejectedCalls: r.rejected_calls as number,
+    }));
   }
 
   loadState(id: string): unknown {

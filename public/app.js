@@ -25,7 +25,8 @@ const fmt = {
   usd: (n) => (n === null || n === undefined ? "n/a" : `$${n.toFixed(n < 0.01 ? 5 : 4)}`),
   ms: (n) => {
     if (n >= 1000) return `${(n / 1000).toFixed(1)} s`;
-    return n >= 10 ? `${Math.round(n)} ms` : `${n.toFixed(1)} ms`;
+    if (n >= 10) return `${Math.round(n)} ms`;
+    return n < 0.1 ? "<0.1 ms" : `${n.toFixed(1)} ms`;
   },
   when: (iso) =>
     new Date(iso).toLocaleString("en-GB", {
@@ -66,6 +67,29 @@ async function refreshList() {
             { class: "run-meta muted" },
             `${run.documentType ?? "unclassified"} · ${run.modelCalls} model calls · ${fmt.when(run.createdAt)}`,
           ),
+          run.blockedCalls || run.approvedCalls || run.rejectedCalls
+            ? h(
+                "span",
+                { class: "run-flags" },
+                run.blockedCalls
+                  ? h("span", { class: "status blocked" }, `${run.blockedCalls} blocked by policy`)
+                  : null,
+                run.approvedCalls
+                  ? h(
+                      "span",
+                      { class: "status approved" },
+                      `${run.approvedCalls} approved by reviewer`,
+                    )
+                  : null,
+                run.rejectedCalls
+                  ? h(
+                      "span",
+                      { class: "status rejected" },
+                      `${run.rejectedCalls} rejected by reviewer`,
+                    )
+                  : null,
+              )
+            : null,
         ),
       ),
     ),
@@ -156,7 +180,7 @@ function stepRow(step, run, maxLatency) {
           ? `${step.name}: ${fmt.ms(step.latencyMs)}`
           : `${step.name}: stand-in model, latency not measured`,
       },
-      h("div", { class: "bar", style: `width:${width.toFixed(1)}%` }),
+      width > 0 ? h("div", { class: "bar", style: `width:${width.toFixed(1)}%` }) : null,
     ),
     h("span", { class: "nums" }, numbers(step, run)),
     h(
