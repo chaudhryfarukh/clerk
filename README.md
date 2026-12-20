@@ -186,6 +186,8 @@ Read this for what it is. The scripted model was written alongside these samples
 
 **SQLite, one process.** WAL mode, short transactions, and an atomic `UPDATE ... WHERE status = 'awaiting_approval'` to claim a run, so two reviewers approving at once give one resume and one 409. Runs left `running` by a crash are marked `failed` (`interrupted`) when the server next starts; paused runs survive restarts. On SIGTERM the server stops accepting requests and gives in-flight runs 15 seconds before aborting them.
 
+**Checkpoints and an execution ledger.** The conversation is saved after every model turn, and every tool call that runs is recorded in `tool_executions` under its run and `tool_use` id, in the same transaction as the tool's own writes. A process that stops between the model's answer and the tool results leaves a checkpoint whose last turn is unanswered; picking the run up again dispatches that turn again, and any call already in the ledger gets its recorded result back (traced as `replayed`) instead of running twice. That is what keeps a resumed run from scheduling a payment a second time. The `UNIQUE (vendor_id, invoice_number)` constraint would also stop the second insert, but the model would then see an error instead of the payment it made.
+
 **Budgets.** Each run has a step limit, a token limit (input, output and cache tokens) and a wall-clock limit on active time; time spent waiting for a reviewer does not count. Hitting any of them fails the run with a named reason rather than leaving it hanging.
 
 **Tools run one at a time.** When the model asks for several tools in one turn they execute in order and all results go back in one message. Parallel execution would save little here and makes ordering of writes harder to reason about.

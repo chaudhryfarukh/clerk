@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import { Agent } from "../src/agent/loop.js";
+import type { Clerk } from "../src/clerk.js";
+import type { Message, ModelClient } from "../src/model/client.js";
+import { ScriptedModel } from "../src/model/scripted.js";
+import {
+  done,
+  message,
+  MURABBA_INVOICE,
+  NOW,
+  ReplayModel,
+  resultOf,
+  sample,
+  testClerk,
+  toolUse,
+} from "./helpers.js";
+
+/** Answers `calls` requests, then never answers again: the process "dies" mid-run. */
+function dyingAfter(model: ModelClient, calls: number) {
+  let n = 0;
+  let died: () => void = () => undefined;
+  const dead = new Promise<void>((resolve) => (died = resolve));
+  const client: ModelClient = {
+    model: model.model,
+    standInFor: model.standInFor,
+    createMessage(request, signal) {
+      if (++n <= calls) return model.createMessage(request, signal);
+      died();
+      return new Promise<Message>(() => undefined);
+    },
+  };
+  return { client, dead };
+}
+
+/** A second process working on the same database. */
+function restartedAgent(clerk: Clerk, model: ModelClient): Agent {
+  return new Agent({
+    model,
+    business: clerk.business,
+    runs: clerk.runs,
+    budget: clerk.config.budget,
+    timeZone: clerk.config.timeZone,
+    log: clerk.log,
+    now: () => NOW,
+  });
+}
+
+function toolSteps(clerk: Clerk, runId: string) {
+  return clerk.runs
+    .steps(runId)
+    .filter((s) => s.kind === "tool")
+    .map((s) => `${s.name}:${s.status}`);
+}
+
+describe("picking up a run after the process stopped", () => {
+  it("answers a checkpointed turn from the ledger instead of paying twice", async () => {
+    const { client, dead } = dyingAfter(
+      new ReplayModel([
+        message([toolUse("extract_invoice_fields", MURABBA_INVOICE)], "tool_use"),
+        (req) =>
+          message(
+            [
+              toolUse("schedule_payment", {
+                invoice_id: resultOf(req).invoice_id,
+                vendor_id: "V-1001",
+                amount: 4830,
+                currency: "SAR",
+                pay_on: null,
+              }),
+            ],
+            "tool_use",
+          ),
+      ]),
+      2,
+    );
+    const clerk = testClerk({ model: client });
+    const { run } = clerk.submit({ document: "invoice", sourceName: null, idempotencyKey: null });
+    void clerk.agent.run(run.id);
+    await dead;
+    const [paid] = clerk.business.listPayments().filter((p) => p.runId === run.id);
+    expect(paid).toBeDefined();
+
+    const next = new ReplayModel([done("Paid.")]);
+    const finished = await restartedAgent(clerk, next).run(run.id);
+
+    expect(finished.status).toBe("completed");
+    expect(clerk.business.listPayments().filter((p) => p.runId === run.id)).toHaveLength(1);
+    expect(toolSteps(clerk, run.id)).toEqual([
+      "extract_invoice_fields:ok",
+      "schedule_payment:ok",
+      "schedule_payment:replayed",
+    ]);
+    // The model sees the same result it would have seen without the crash.
+    const [request] = next.requests;
+    expect(resultOf({ system: "", tools: [], messages: request ?? [] })).toMatchObject({
+      payment_id: paid?.id,
+    });
+  });
+
+  it("keeps an approved payment approved when the process stops right after it", async () => {
+    const clerk = testClerk();
+    const { run } = clerk.submit({
+      document: sample("invoice-02.txt"),
+      sourceName: null,
+      idempotencyKey: null,
+    });
+    expect((await clerk.agent.run(run.id)).status).toBe("awaiting_approval");
+
+    const { client, dead } = dyingAfter(new ScriptedModel("claude-sonnet-5-5"), 0);
+    clerk.claim(run.id);
+    void restartedAgent(clerk, client).resume(run.id, {
+      approved: true,
+      reviewer: "maha.alharbi",
+      note: null,
+    });
+    await dead;
+
+    const finished = await restartedAgent(clerk, new ScriptedModel("claude-sonnet-5-5")).run(
+      run.id,
+    );
+    expect(finished.status).toBe("completed");
+    expect(finished.summary).toMatch(/approved by maha\.alharbi/);
+    expect(
+      clerk.business.listPayments().filter((p) => p.invoiceNumber === "CFS-INV-11872"),
+    ).toMatchObject([{ approvedBy: "maha.alharbi" }]);
+    expect(toolSteps(clerk, run.id).slice(-3)).toEqual([
+      "schedule_payment:awaiting_approval",
+      "schedule_payment:ok",
+      "schedule_payment:replayed",
+    ]);
+  });
+
+  it("forgets recorded results once the run ends", async () => {
+    const clerk = testClerk();
+    const { run } = clerk.submit({
+      document: sample("invoice-01.txt"),
+      sourceName: null,
+      idempotencyKey: null,
+    });
+    await clerk.agent.run(run.id);
+    const { n } = clerk.db
+      .prepare("SELECT count(*) AS n FROM tool_executions WHERE run_id = ?")
+      .get(run.id) as { n: number };
+    expect(n).toBe(0);
+  });
+});

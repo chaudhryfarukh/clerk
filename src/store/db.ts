@@ -161,6 +161,19 @@ const MIGRATIONS: string[] = [
     UNIQUE (run_id, seq)
   );
   `,
+  `
+  -- What each tool call returned to the model. A run picked up again after a crash
+  -- answers a repeated call from here instead of executing it a second time.
+  CREATE TABLE tool_executions (
+    run_id TEXT NOT NULL REFERENCES runs (id),
+    tool_use_id TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    content TEXT NOT NULL,
+    is_error INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, tool_use_id)
+  );
+  `,
 ];
 
 export function openDb(path: string): Db {

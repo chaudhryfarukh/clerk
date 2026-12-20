@@ -91,6 +91,11 @@ function traceContent(content: ContentBlock[]): unknown[] {
   });
 }
 
+function toolUsesIn(message: MessageParam | undefined): ToolUseBlock[] {
+  if (message?.role !== "assistant" || typeof message.content === "string") return [];
+  return message.content.filter((b): b is ToolUseBlock => b.type === "tool_use");
+}
+
 function finalText(message: Message): string {
   return message.content
     .filter((b) => b.type === "text")
@@ -110,7 +115,10 @@ export class Agent {
     return localDate(this.now(), this.deps.timeZone);
   }
 
-  /** Runs from the persisted state until the run completes, fails or pauses for approval. */
+  /**
+   * Runs from the persisted state until the run completes, fails or pauses for approval.
+   * The state may be a checkpoint left by a process that stopped mid-turn; see loop().
+   */
   async run(runId: string, signal?: AbortSignal): Promise<Run> {
     return this.guard(runId, () =>
       this.loop(runId, this.deps.runs.loadState(runId) as RunState, signal),
@@ -191,6 +199,34 @@ export class Agent {
     };
 
     for (;;) {
+      // Normally the model's last turn was just appended. After a crash it can also be a
+      // checkpointed turn whose results never got saved; dispatching it again is safe
+      // because calls that already ran are answered from the execution ledger.
+      const uses = toolUsesIn(state.messages.at(-1));
+      if (uses.length > 0) {
+        const turn: PendingTurn = { order: uses.map((u) => u.id), results: {}, waiting: [] };
+        // Sequential on purpose: tools write to the same database and later calls in a
+        // turn may depend on earlier ones.
+        for (const use of uses) {
+          const outcome = this.dispatch(runId, use);
+          if ("tool_use_id" in outcome) turn.results[use.id] = outcome;
+          else turn.waiting.push(outcome);
+        }
+        if (turn.waiting.length > 0) {
+          state.pending = turn;
+          runs.pause(runId, state, activeMs());
+          log.info({ runId, tools: turn.waiting.map((w) => w.name) }, "run awaiting approval");
+          return runs.mustGet(runId);
+        }
+        state.pending = null;
+        state.messages.push({
+          role: "user",
+          content: turn.order.map(
+            (id) => turn.results[id] ?? errorResult(id, "no result recorded"),
+          ),
+        });
+      }
+
       if (modelCalls >= budget.maxSteps) {
         return fail("step_budget", `stopped after ${modelCalls} model calls`);
       }
@@ -239,10 +275,10 @@ export class Agent {
         startedAt,
       });
       state.messages.push({ role: "assistant", content: message.content });
+      runs.saveState(runId, state);
 
       switch (message.stop_reason) {
         case "tool_use":
-          break;
         case "pause_turn":
           continue;
         case "end_turn":
@@ -259,27 +295,6 @@ export class Agent {
         default:
           return fail("unexpected_stop", String(message.stop_reason));
       }
-
-      const uses = message.content.filter((b): b is ToolUseBlock => b.type === "tool_use");
-      const turn: PendingTurn = { order: uses.map((u) => u.id), results: {}, waiting: [] };
-      // Sequential on purpose: tools write to the same database and later calls in a
-      // turn may depend on earlier ones.
-      for (const use of uses) {
-        const outcome = this.dispatch(runId, use);
-        if ("tool_use_id" in outcome) turn.results[use.id] = outcome;
-        else turn.waiting.push(outcome);
-      }
-
-      if (turn.waiting.length > 0) {
-        state.pending = turn;
-        runs.pause(runId, state, activeMs());
-        log.info({ runId, tools: turn.waiting.map((w) => w.name) }, "run awaiting approval");
-        return runs.mustGet(runId);
-      }
-      state.messages.push({
-        role: "user",
-        content: turn.order.map((id) => turn.results[id] ?? errorResult(id, "no result recorded")),
-      });
     }
   }
 
@@ -307,6 +322,17 @@ export class Agent {
         startedAt: this.now(),
       });
     };
+
+    const recorded = this.deps.runs.recordedExecution(runId, use.id);
+    if (recorded) {
+      trace("replayed", { is_error: recorded.isError });
+      return {
+        type: "tool_result",
+        tool_use_id: use.id,
+        content: recorded.content,
+        ...(recorded.isError ? { is_error: true } : {}),
+      };
+    }
 
     const tool = findTool(use.name);
     if (!tool) {
@@ -389,29 +415,40 @@ export class Agent {
     approval: Approval | null,
     decision: Decision,
   ): ToolResultBlockParam {
+    const { business, runs } = this.deps;
     const startedAt = this.now();
     const t0 = performance.now();
-    let output: unknown;
-    let result: ToolResultBlockParam;
-    try {
-      output = tool.run(input, this.context(runId, approval));
-      result = { type: "tool_result", tool_use_id: useId, content: JSON.stringify(output) };
-    } catch (err) {
-      if (!(err instanceof ToolError)) throw err;
-      output = { error: err.message };
-      result = errorResult(useId, err.message);
-    }
-    this.deps.runs.appendStep(runId, {
-      kind: "tool",
-      name: tool.name,
-      status: result.is_error ? "error" : "ok",
-      input,
-      output,
-      policy: decision.hits.length > 0 || approval ? { ...decision, approval } : undefined,
-      latencyMs: performance.now() - t0,
-      startedAt,
+    // The tool's writes, the ledger entry and the trace step commit together, so a crash
+    // cannot leave a payment behind without the record that stops it being made again.
+    return business.transaction(() => {
+      let output: unknown;
+      let content: string;
+      let isError = false;
+      try {
+        // A nested transaction is a savepoint: a tool that fails leaves no partial writes.
+        output = business.transaction(() => tool.run(input, this.context(runId, approval)));
+        content = JSON.stringify(output);
+      } catch (err) {
+        if (!(err instanceof ToolError)) throw err;
+        output = { error: err.message };
+        content = err.message;
+        isError = true;
+      }
+      runs.recordExecution(runId, useId, { tool: tool.name, content, isError });
+      runs.appendStep(runId, {
+        kind: "tool",
+        name: tool.name,
+        status: isError ? "error" : "ok",
+        input,
+        output,
+        policy: decision.hits.length > 0 || approval ? { ...decision, approval } : undefined,
+        latencyMs: performance.now() - t0,
+        startedAt,
+      });
+      return isError
+        ? errorResult(useId, content)
+        : { type: "tool_result", tool_use_id: useId, content };
     });
-    return result;
   }
 }
 
