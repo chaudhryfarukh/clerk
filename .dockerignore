@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+data
+docs
+test
+scripts
+.git
+.github
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.log
